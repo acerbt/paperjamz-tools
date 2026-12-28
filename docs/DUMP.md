@@ -60,7 +60,7 @@ copy of that answer:
 
     python -m paperjamz.cli catalog songs_all.txt                      (list songs and data links; sends nothing)
     python -m paperjamz.cli catalog songs_all.txt --check              (HEAD each link on the old bucket)
-    python -m paperjamz.cli catalog songs_all.txt --save D:\pj_data    (save the links that answer 200; the folder must be outside the repo)
+    python -m paperjamz.cli catalog songs_all.txt --save %USERPROFILE%\pj_data    (save the links that answer 200; the folder must be outside the repo)
 
 Links on the dead `cdn.paperjamzpro.com` are pointed at the old S3 bucket, which is what that name served; links that a saved capture
 has rewritten to go through web.archive.org are unwrapped first. `--index songs.csv` writes a plain spreadsheet of the whole catalog
@@ -70,8 +70,8 @@ how many answered and their total size, so you can see what `--save` would take 
 
 ## `fetch-catalog`: pulling the last good capture from the Wayback Machine
 
-    python -m paperjamz.cli fetch-catalog --out D:\pj_catalog
-    python -m paperjamz.cli fetch-catalog --out D:\pj_catalog --lang en --lang ja --keep-all
+    python -m paperjamz.cli fetch-catalog --out pj_catalog
+    python -m paperjamz.cli fetch-catalog --out pj_catalog --lang en --lang ja --keep-all
 
 It asks the archive's index for captures of `api.paperjamzpro.com/<lang>/songs/all`, one year at a time (one wide query is what times
 out), tries those labelled JSON or JavaScript or large enough to hold a catalog, newest first, fetching each in raw form
