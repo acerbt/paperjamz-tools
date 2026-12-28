@@ -84,3 +84,7 @@ changed. Then run `catalog` on the saved file. Tested only against a local fake 
 
 To compare two saved catalogs (for example two captures from the same year): `python -m paperjamz.cli catalog first.txt --diff second.txt`
 lists songs only in one of them and songs whose title, links, instrument flags or language differ, matched by song id.
+
+`catalog` takes several saved catalogs at once, oldest first, and merges them by song id (wildcards are expanded by the program, since cmd
+does not do it): `python -m paperjamz.cli catalog pj_catalog\songs_all_en_*.txt --check`. A song that only an older capture lists is kept,
+because its file may still be on the bucket; the later copy wins when a song appears in more than one.

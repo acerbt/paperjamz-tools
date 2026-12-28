@@ -84,3 +84,10 @@ def test_diff_added_removed_changed_ignoring_wayback_wrapping():
     d = c.diff(a, b)
     assert [s["id"] for s in d["added"]] == ["4"] and [s["id"] for s in d["removed"]] == ["3"]
     assert [(o["id"], f) for o, n, f in d["changed"]] == [("2", ["title"])]       # id 1 differs only by the archive's wrapping
+
+
+def test_merge_keeps_songs_only_an_older_catalog_had_and_prefers_the_later_copy():
+    old = [dict(SONG, id="1", title="A"), dict(SONG, id="2", title="gone later")]
+    new = [dict(SONG, id="1", title="A renamed"), dict(SONG, id="3")]
+    m = {s["id"]: s for s in c.merge([old, new])}
+    assert set(m) == {"1", "2", "3"} and m["1"]["title"] == "A renamed"

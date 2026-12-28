@@ -149,3 +149,13 @@ def diff(old, new):
             changed.append((o[i], n[i], fields))
     return dict(added=[n[i] for i in sorted(n.keys() - o.keys(), key=str)],
                 removed=[o[i] for i in sorted(o.keys() - n.keys(), key=str)], changed=changed)
+
+
+def merge(song_lists):
+    """Combine several catalogs, oldest first, keyed by song id; a song seen again is replaced by the later copy, but a song only an
+    older catalog had is kept (its file may still exist).  -> list of songs."""
+    seen = {}
+    for lst in song_lists:
+        for s in lst:
+            seen[s.get("id") or s.get("data_link") or id(s)] = s
+    return list(seen.values())

@@ -328,13 +328,28 @@ def cmd_catalog(a):
     """Read a saved copy of the old song catalog; list its links; optionally test them or save the files."""
     from . import catalog, fetchapp, probe
     try:
-        with open(a.file, encoding="utf-8", errors="replace") as f:
-            sl = catalog.songs(catalog.parse(f.read()))
+        import glob
+        files = []
+        for pat in a.file:
+            hit = sorted(glob.glob(pat)) if any(ch in pat for ch in "*?[") else [pat]     # cmd does not expand wildcards for us
+            files += hit
+        if not files:
+            return _compose_error(ValueError("no file matches %s" % " ".join(a.file)))
+        lists = []
+        for fn in files:
+            with open(fn, encoding="utf-8", errors="replace") as f:
+                lists.append(catalog.songs(catalog.parse(f.read())))
+        if len(files) > 1:
+            print("%d catalogs read (%s), oldest first; %d songs in all after merging by song id" % (
+                len(files), ", ".join(os.path.basename(n) for n in files), len(catalog.merge(lists))))
+        sl = catalog.merge(lists) if len(files) > 1 else lists[0]
+        if a.diff and len(files) != 1:
+            return _compose_error(ValueError("--diff compares exactly two catalogs: give one file, and the other after --diff"))
         if a.diff:
             with open(a.diff, encoding="utf-8", errors="replace") as f:
                 other = catalog.songs(catalog.parse(f.read()))
             d = catalog.diff(sl, other)
-            print("%s: %d songs   %s: %d songs" % (a.file, len(sl), a.diff, len(other)))
+            print("%s: %d songs   %s: %d songs" % (files[0], len(sl), a.diff, len(other)))
             print("in the second only: %d   in the first only: %d   changed: %d" % (len(d["added"]), len(d["removed"]), len(d["changed"])))
             for label, rows in (("only in the second", d["added"]), ("only in the first", d["removed"])):
                 for s in rows[:20]:
@@ -473,7 +488,8 @@ def main(argv=None):
     p.add_argument("--refresh", action="store_true", help="ignore answers saved by an earlier run and ask again")
     p.add_argument("--base", default="https://web.archive.org"); p.set_defaults(fn=cmd_fetch_catalog)
     p = sub.add_parser("catalog", help="read a saved copy of the old song catalog (songs/all) and list, test or save its data links")
-    p.add_argument("file"); p.add_argument("--check", action="store_true", help="test each link with a HEAD request")
+    p.add_argument("file", nargs="+", help="one or more saved catalogs, oldest first (wildcards such as pj_catalog\\songs_all_en_*.txt are fine); several are merged")
+    p.add_argument("--check", action="store_true", help="test each link with a HEAD request")
     p.add_argument("--save", metavar="FOLDER", help="save the links that answer 200 into FOLDER (outside the repo)")
     p.add_argument("--rate", type=float, default=4.0)
     p.add_argument("--diff", metavar="OTHER", help="compare with a second saved catalog (songs added, removed or changed) instead of listing")
