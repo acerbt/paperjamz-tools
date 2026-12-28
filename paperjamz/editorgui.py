@@ -1,0 +1,546 @@
+"""wxPython song editor: a menu bar and keys, an event list, and a playhead that moves like a DAW's.
+
+Everything is a command in ``editor.COMMANDS`` (menu item, key, help); the list shows the strum cues, chords and played stretches
+in time order; the playhead moves by beat, bar, event or time and plays from where it is.  Labels come immediately before their
+controls (the order screen readers pair them in).  What the editor says is added to the "Messages" box and the status bar, and
+is spoken through accessible_output2 when that is installed.
+"""
+import os
+import tempfile
+import time
+
+import wx
+
+from . import builder, compose, editor as E
+from .buildgui import Player
+
+PLAY_LIMIT = 900.0
+
+
+def _speaker():
+    try:
+        from accessible_output2 import outputs
+        return outputs.auto.Auto()
+    except Exception:
+        return None
+
+
+class SettingsDialog(wx.Dialog):
+    """The few things a song needs before it can be edited."""
+
+    def __init__(self, parent, o=None):
+        super().__init__(parent, title="Song settings", size=(760, 640))
+        o = o or builder.Options()
+        sz = wx.BoxSizer(wx.VERTICAL)
+
+        def row(label, factory):
+            sz.Add(wx.StaticText(self, label=label), 0, wx.LEFT | wx.TOP, 8)
+            c = factory()
+            sz.Add(c, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+            return c
+
+        def browse(label, target, wildcard):
+            b = wx.Button(self, label=label)
+            sz.Add(b, 0, wx.LEFT | wx.TOP, 8)
+
+            def pick(_):
+                with wx.FileDialog(self, label.rstrip("."), wildcard=wildcard, style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST) as d:
+                    if d.ShowModal() == wx.ID_OK:
+                        target.SetValue(d.GetPath())
+            b.Bind(wx.EVT_BUTTON, pick)
+
+        self.role = row("&Instrument the song is for:", lambda: wx.Choice(self, choices=["guitar", "drums"], name="Instrument"))
+        self.role.SetSelection(1 if o.role == "drums" else 0)
+        self.source = row("&Where the music comes from:", lambda: wx.Choice(self, choices=["MIDI file", "Chord chart text file", "Beat times text file", "Constant tempo only"], name="Source type"))
+        self.source.SetSelection(0 if o.midi else 1 if o.chart else 2 if o.beats else 3 if o.bpm else 0)
+        self.file = row("Music &file:", lambda: wx.TextCtrl(self, value=o.midi or o.chart or o.beats or "", name="Music file"))
+        browse("Browse for music file...", self.file, "MIDI, text|*.mid;*.midi;*.rmi;*.txt;*.chart|All files|*.*")
+        self.bpm = row("&Tempo in beats per minute (chord chart default 120; needed for constant tempo):",
+                       lambda: wx.TextCtrl(self, value="" if not o.bpm else str(o.bpm), name="Tempo"))
+        self.audio = row("&Audio file:", lambda: wx.TextCtrl(self, value=(o.audio or [""])[0], name="Audio file"))
+        browse("Browse for audio file...", self.audio, "Audio|*.wav;*.flac;*.mp3;*.m4a;*.ogg;*.aac;*.aif;*.aiff|All files|*.*")
+        self.guitar = row("&Guitar-only audio files, one per line (optional; needed for played stretches):",
+                          lambda: wx.TextCtrl(self, value="\n".join(o.guitar_audio or []), style=wx.TE_MULTILINE, size=(-1, 60), name="Guitar-only audio"))
+        self.inst = row("Guitar &instrument file for the real guitar sound (optional):", lambda: wx.TextCtrl(self, value=o.instrument or "", name="Guitar instrument"))
+        browse("Browse for instrument file...", self.inst, "Instrument|*.pji|All files|*.*")
+        self.chords = row("&Chords from (track such as 2 or 2/1, the word text or pro; empty = automatic):", lambda: wx.TextCtrl(self, value=",".join(o.chords or []), name="Chords from"))
+        self.reference = row("&Reference recording the chart was made against (optional):", lambda: wx.TextCtrl(self, name="Reference recording"))
+        browse("Browse for reference recording...", self.reference, "Audio|*.wav;*.flac;*.mp3;*.m4a;*.ogg;*.aac|All files|*.*")
+        self._base = o
+        sz.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.ALIGN_RIGHT, 8)
+        self.SetSizer(sz)
+
+    def options(self):
+        src = self.source.GetSelection()
+        f = self.file.GetValue().strip()
+        bpm = self.bpm.GetValue().strip()
+        try:
+            bpm_v = float(bpm) if bpm else None
+        except ValueError:
+            raise builder.BuilderError("the tempo %r is not a number" % bpm)
+        if src == 3 and not bpm_v:
+            raise builder.BuilderError("constant tempo needs the tempo in beats per minute")
+        if src != 3 and not f:
+            raise builder.BuilderError("choose the music file")
+        a = self.audio.GetValue().strip()
+        return builder.copy(self._base, role=self.role.GetStringSelection(), midi=f if src == 0 else None,
+                            chart=f if src == 1 else None, beats=f if src == 2 else None, bpm=bpm_v, audio=[a] if a else None,
+                            guitar_audio=[x.strip() for x in self.guitar.GetValue().splitlines() if x.strip()] or None,
+                            instrument=self.inst.GetValue().strip() or None,
+                            chords=[x.strip() for x in self.chords.GetValue().split(",") if x.strip()] or None)
+
+
+class EditorFrame(wx.Frame):
+    def __init__(self, opts=None):
+        super().__init__(None, title="Paper Jamz song editor", size=(980, 700))
+        self.ed = None
+        self.player = Player()
+        self.speaker = _speaker()
+        self.reference = ""
+        self.edit_path = None
+        self.playing = None                       # (monotonic start, playhead start, seconds) while a preview plays
+        self.tap_latency = 0.0
+        self.pending_play = None
+        self.checks = {"t_beat": False, "t_strum": True, "t_chord": False, "t_split": True}
+        self.CreateStatusBar()
+        self._menus()
+        panel = wx.Panel(self)
+        outer = wx.BoxSizer(wx.VERTICAL)
+        outer.Add(wx.StaticText(panel, label="&Events (strum cues, chords, played stretches; the playhead follows the selection):"), 0, wx.LEFT | wx.TOP, 8)
+        self.list = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, name="Events")
+        for i, (name, w) in enumerate((("Time", 110), ("Bar and beat", 150), ("Event", 190), ("Detail", 300))):
+            self.list.InsertColumn(i, name, width=w)
+        outer.Add(self.list, 1, wx.EXPAND | wx.ALL, 6)
+        outer.Add(wx.StaticText(panel, label="&Messages (also spoken when accessible_output2 is installed):"), 0, wx.LEFT, 8)
+        self.msg = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 170), name="Messages")
+        outer.Add(self.msg, 0, wx.EXPAND | wx.ALL, 6)
+        panel.SetSizer(outer)
+        self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_select)
+        self.timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self.on_timer, self.timer)
+        self.Bind(wx.EVT_CLOSE, self.on_close)
+        self.items = []
+        if opts is not None:
+            self.load(opts)
+        else:
+            self.say("No song yet. Press Ctrl+Shift+O to choose the music and the audio; F1 lists every key.")
+            wx.CallAfter(self.cmd_settings)
+
+    # ---------------------------------------------------------------- menus from the command list
+    def _menus(self):
+        bar = wx.MenuBar()
+        menus = {}
+        self.ids = {}
+        for name, menu, label, acc, hlp in E.COMMANDS:
+            if menu not in menus:
+                menus[menu] = wx.Menu()
+            check = name in ("t_beat", "t_strum", "t_chord", "t_split")
+            item = menus[menu].Append(wx.ID_ANY, label + ("\t" + acc if acc else ""), hlp, wx.ITEM_CHECK if check else wx.ITEM_NORMAL)
+            if check:
+                item.Check(name in ("t_strum", "t_split"))
+            self.ids[item.GetId()] = name
+            self.Bind(wx.EVT_MENU, self.on_menu, item)
+        for m in ("File", "Edit", "Play", "Go", "Audio", "View", "Help"):
+            if m in menus:
+                bar.Append(menus[m], "&" + m)
+        self.SetMenuBar(bar)
+        self.menubar = bar
+
+    def on_menu(self, evt):
+        name = self.ids.get(evt.GetId())
+        if name:
+            self.cmd(name, evt)
+
+    def cmd(self, name, evt=None):
+        """Run a command by name (the menu calls this; so can a test).  Errors are said, not raised."""
+        h = getattr(self, "cmd_" + name, None)
+        if h is None and not name.startswith("t_"):
+            self.say("%s is not available" % name)
+            return
+        try:
+            if name.startswith("t_"):
+                self.checks[name] = evt.IsChecked() if evt is not None and hasattr(evt, "IsChecked") else not self.checks[name]
+                self.say("%s %s" % (dict(t_beat="Beat clicks", t_strum="Strum ticks", t_chord="Chord changes", t_split="Split ears")[name], "on" if self.checks[name] else "off"))
+                return
+            if self.ed is None and name not in ("settings", "open_edit", "quit", "keys"):
+                self.say("Open a song first (Ctrl+Shift+O).")
+                return
+            h()
+        except (E.EditorError, builder.BuilderError, compose.ComposeError, OSError) as e:
+            self.say(str(e))
+
+    # ---------------------------------------------------------------- talking
+    def say(self, text):
+        self.msg.AppendText(text + "\n")
+        self.SetStatusText(text[:200])
+        if self.speaker:
+            try:
+                self.speaker.speak(text, interrupt=True)
+            except Exception:
+                pass
+
+    def ask(self, prompt, default=""):
+        with wx.TextEntryDialog(self, prompt, "Paper Jamz song editor", default) as d:
+            return d.GetValue().strip() if d.ShowModal() == wx.ID_OK else None
+
+    def choose(self, title, wildcard, save=False):
+        style = (wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) if save else (wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
+        with wx.FileDialog(self, title, wildcard=wildcard, style=style) as d:
+            return d.GetPath() if d.ShowModal() == wx.ID_OK else None
+
+    def confirm_discard(self):
+        if self.ed and self.ed.dirty:
+            return wx.MessageBox("There are edits not saved to an edit file. Discard them?", "Paper Jamz song editor", wx.YES_NO | wx.ICON_QUESTION) == wx.YES
+        return True
+
+    # ---------------------------------------------------------------- the list
+    def load(self, opts):
+        try:
+            with wx.BusyCursor():
+                s = builder.prepare(opts, self.ed.session if self.ed else None)
+        except builder.BuilderError as e:
+            self.say("Cannot open the song: %s" % e)
+            return False
+        self.ed = E.Editor(s)
+        self.refresh()
+        sc = s.score
+        self.say("Opened a %s song of %.1f s: %d chords, %d strum cues.%s%s" % (
+            sc.role, self.ed.end(), len(sc.chords), len(sc.cues), "" if s.audio is not None else " No audio yet: choose it in Song settings to hear the preview.",
+            (" Problems: " + "; ".join(s.problems)) if s.problems else ""))
+        return True
+
+    def refresh(self, select=None):
+        self.items = self.ed.items()
+        self.list.Freeze()
+        self.list.DeleteAllItems()
+        for i, it in enumerate(self.items):
+            self.list.InsertItem(i, self.ed.clock(it.t))
+            self.list.SetItem(i, 1, "bar %d beat %d" % self.ed.bar_beat(it.t)[:2])
+            self.list.SetItem(i, 2, E.KIND_NAMES[it.kind])
+            self.list.SetItem(i, 3, it.text)
+        self.list.Thaw()
+        self.SetTitle("%sPaper Jamz song editor%s" % ("* " if self.ed.dirty else "", " - " + os.path.basename(self.edit_path) if self.edit_path else ""))
+        if select:
+            self.select(select[0], select[1])
+
+    def select(self, kind, t):
+        for i, it in enumerate(self.items):
+            if it.kind == kind and abs(it.t - t) <= E.TOL:
+                self.list.Select(i)
+                self.list.Focus(i)
+                self.list.EnsureVisible(i)
+                return
+
+    def current(self):
+        i = self.list.GetFirstSelected()
+        if i < 0 or i >= len(self.items):
+            raise E.EditorError("select an event in the list first")
+        return self.items[i]
+
+    def on_select(self, evt):
+        i = evt.GetIndex()
+        if 0 <= i < len(self.items) and self.ed:
+            self.ed.goto(self.items[i].t)
+
+    def _edited(self, item=None, text=None):
+        self.refresh((item.kind, item.t) if item else None)
+        if text:
+            self.say(text)
+
+    # ---------------------------------------------------------------- commands
+    def cmd_settings(self):
+        if not self.confirm_discard():
+            return
+        with SettingsDialog(self, self.ed.session.opts if self.ed else None) as d:
+            if d.ShowModal() != wx.ID_OK:
+                return
+            try:
+                o = d.options()
+            except builder.BuilderError as e:
+                self.say(str(e))
+                return
+            if d.reference.GetValue().strip():
+                self.reference = d.reference.GetValue().strip()
+        self.edit_path = None
+        self.load(o)
+
+    def cmd_open_edit(self):
+        if self.ed is None:
+            self.say("Choose the song first (Ctrl+Shift+O); an edit file is applied on top of it.")
+            return
+        if not self.confirm_discard():
+            return
+        p = self.choose("Open edit file", "Text|*.txt|All files|*.*")
+        if p:
+            self.edit_path = p
+            self.load(builder.copy(self.ed.session.opts, edit=p))
+
+    def cmd_save(self):
+        if not self.edit_path:
+            return self.cmd_save_as()
+        self.ed.save(self.edit_path)
+        self.refresh()
+        self.say("Saved %s" % self.edit_path)
+
+    def cmd_save_as(self):
+        p = self.choose("Save edit file", "Text|*.txt", save=True)
+        if p:
+            self.edit_path = p
+            self.cmd_save()
+
+    def cmd_build(self):
+        out = self.choose("Write the song to", "Paper Jamz song|*.pjs", save=True)
+        if not out:
+            return
+        tmp = os.path.join(tempfile.mkdtemp(), "edit.txt")
+        with wx.BusyCursor():
+            code, text = self.ed.build(out, tmp)
+        self.say(("Wrote %s.\n" % out if code == 0 else "The build reported problems:\n") + text)
+
+    def cmd_save_wav(self):
+        (x, rate) = self._render(self.ed.pos, None)
+        p = self.choose("Save preview as WAV", "WAV|*.wav", save=True)
+        if p:
+            with open(p, "wb") as f:
+                f.write(builder.wav_file_bytes(x, rate))
+            self.say("Saved %.1f s to %s" % (len(x) / rate, p))
+
+    def cmd_quit(self):
+        self.Close()
+
+    def on_close(self, evt):
+        if evt.CanVeto() and not self.confirm_discard():
+            evt.Veto()
+            return
+        self.player.stop()
+        self.timer.Stop()
+        self.Destroy()
+
+    def cmd_undo(self):
+        self.ed.undo()
+        self._edited(text="Undone. %d cues, %d chords." % (len(self.ed.score.cues), len(self.ed.score.chords)))
+
+    def cmd_redo(self):
+        self.ed.redo()
+        self._edited(text="Redone.")
+
+    def cmd_insert_cue(self):
+        it = self.ed.add_cue()
+        self._edited(it, "Strum cue at %s, %s" % (self.ed.clock(it.t), self.ed.where(it.t)))
+
+    def cmd_insert_chord(self):
+        name = self.ask("Chord name (C, Am, F#m7, Bb ...) at %s:" % self.ed.clock(self.ed.pos))
+        if name:
+            it = self.ed.add_chord(name)
+            self._edited(it, "Chord %s at %s" % (it.text, self.ed.clock(it.t)))
+
+    def cmd_rename(self):
+        it = self.current()
+        name = self.ask("New name for the chord at %s:" % self.ed.clock(it.t), it.text)
+        if name:
+            self._edited(self.ed.rename_chord(it, name), "Chord is now %s" % name)
+
+    def cmd_delete(self):
+        it = self.current()
+        i = self.list.GetFirstSelected()
+        self.ed.delete(it)
+        self.refresh()
+        if self.items:
+            self.list.Select(min(i, len(self.items) - 1))
+            self.list.Focus(min(i, len(self.items) - 1))
+        self.say("Deleted the %s at %s" % (E.KIND_NAMES[it.kind].lower(), self.ed.clock(it.t)))
+
+    def _nudge(self, dt):
+        it = self.current()
+        n = self.ed.move(it, dt=dt)
+        self._edited(n, "%s %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
+
+    def cmd_nudge_l(self): self._nudge(-0.01)
+    def cmd_nudge_r(self): self._nudge(0.01)
+    def cmd_nudge_l100(self): self._nudge(-0.1)
+    def cmd_nudge_r100(self): self._nudge(0.1)
+
+    def _step(self, d):
+        it = self.current()
+        t = self.ed.grid_step(it.t, d)
+        if abs(t - it.t) <= E.TOL:
+            raise E.EditorError("no grid step that way")
+        n = self.ed.move(it, to=t)
+        self._edited(n, "%s %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
+
+    def cmd_move_l(self): self._step(-1)
+    def cmd_move_r(self): self._step(1)
+
+    def _ripple(self, dt):
+        n = self.ed.ripple(dt)
+        self._edited(text="Moved %d event(s) from %s on by %+d ms" % (n, self.ed.clock(self.ed.pos), round(dt * 1000)))
+
+    def cmd_ripple_l(self): self._ripple(-0.01)
+    def cmd_ripple_r(self): self._ripple(0.01)
+
+    def cmd_quantize(self):
+        n = self.ed.quantize()
+        self._edited(text="Snapped %d strum cue(s) to the %s grid" % (n, self.ed.grid_name()))
+
+    def cmd_play_start(self):
+        self.pending_play = self.ed.pos
+        self.say("Played stretch starts at %s; move the playhead and press Ctrl+Shift+E to end it" % self.ed.clock(self.pending_play))
+
+    def cmd_play_end(self):
+        if self.pending_play is None:
+            raise E.EditorError("start a played stretch first (Ctrl+Shift+B)")
+        a, b = self.pending_play, self.ed.pos
+        self.ed.add_play(a, b)
+        self.pending_play = None
+        note = "" if self.ed.session.opts.guitar_audio else " Played stretches only take effect with guitar-only audio (Song settings)."
+        self._edited(text="Played stretch %s to %s.%s" % (self.ed.clock(a), self.ed.clock(b), note))
+
+    # --- playing
+    def _render(self, start, length):
+        s = self.ed.session
+        if s.audio is None:
+            raise builder.BuilderError("choose the audio first (Song settings)")
+        kinds = tuple(k for k, n in (("beat", "t_beat"), ("strum", "t_strum"), ("chord", "t_chord")) if self.checks[n])
+        inst = s.opts.instrument if self.ed.is_guitar else None
+        return builder.render(s, s.opts.audio_offset, start, length, kinds, 0.8, 0.7, self.checks["t_split"], inst)
+
+    def _start_playing(self, start, length):
+        x, rate = self._render(start, length)
+        self.player.play(x, rate)
+        self.playing = (time.monotonic(), start, len(x) / rate)
+        self.timer.Start(250)
+        return len(x) / rate
+
+    def cmd_play(self):
+        if self.playing:
+            self.stop_playing("Stopped")
+            return
+        d = self._start_playing(self.ed.pos, min(PLAY_LIMIT, max(self.ed.end() - self.ed.pos, 0.1)))
+        self.say("Playing from %s, audio offset %+.3f s" % (self.ed.clock(self.ed.pos), self.ed.session.opts.audio_offset))
+
+    def cmd_excerpt(self):
+        if self.playing:
+            self.player.stop()
+        start = max(self.ed.pos - 1.0, 0.0)
+        self._start_playing(start, 4.0)
+        self.say("Excerpt from %s" % self.ed.clock(start))
+
+    def stop_playing(self, why):
+        if self.playing:
+            t0, start, _ = self.playing
+            elapsed = time.monotonic() - t0
+            self.player.stop()
+            self.playing = None
+            self.timer.Stop()
+            self.say("%s at %s; the playhead stays at %s" % (why, self.ed.clock(start + elapsed), self.ed.clock(self.ed.pos)))
+
+    def on_timer(self, _):
+        if self.playing and time.monotonic() - self.playing[0] >= self.playing[2] + 0.2:
+            self.playing = None
+            self.timer.Stop()
+            self.say("Finished")
+
+    def now_playing_time(self):
+        if not self.playing:
+            raise E.EditorError("start playing first (Space), then tap")
+        t0, start, _ = self.playing
+        return start + (time.monotonic() - t0) - self.tap_latency / 1000.0
+
+    def cmd_tap(self):
+        t = max(self.now_playing_time(), 0.0)
+        it = self.ed.add_cue(t, snap=False)
+        self.refresh()
+        self.SetStatusText("tapped a cue at %s" % self.ed.clock(it.t))
+
+    def cmd_tap_latency(self):
+        v = self.ask("How many milliseconds late do your taps usually land (0 to 500)?", "%d" % round(self.tap_latency))
+        if v is not None:
+            try:
+                self.tap_latency = min(max(float(v), 0.0), 500.0)
+            except ValueError:
+                raise E.EditorError("%r is not a number" % v)
+            self.say("Taps are moved %d ms earlier" % round(self.tap_latency))
+
+    # --- going
+    def _went(self):
+        self.say(self.ed.describe_position())
+        for i, it in enumerate(self.items):
+            if abs(it.t - self.ed.pos) <= E.TOL:
+                self.list.Select(i)
+                self.list.Focus(i)
+                break
+
+    def cmd_beat_r(self): self.ed.move_beats(1); self._went()
+    def cmd_beat_l(self): self.ed.move_beats(-1); self._went()
+    def cmd_bar_r(self): self.ed.move_bars(1); self._went()
+    def cmd_bar_l(self): self.ed.move_bars(-1); self._went()
+    def cmd_ten_r(self): self.ed.move_by(10); self._went()
+    def cmd_ten_l(self): self.ed.move_by(-10); self._went()
+    def cmd_start(self): self.ed.goto(0); self._went()
+    def cmd_finish(self): self.ed.goto(self.ed.end()); self._went()
+
+    def _item(self, d):
+        if self.ed.next_item(d) is None:
+            self.say("No %s event" % ("later" if d > 0 else "earlier"))
+        else:
+            self._went()
+
+    def cmd_item_r(self): self._item(1)
+    def cmd_item_l(self): self._item(-1)
+
+    def cmd_goto(self):
+        v = self.ask("Go to time (seconds or m:ss.sss):", self.ed.clock(self.ed.pos))
+        if v:
+            self.ed.goto(compose.parse_clock(v))
+            self._went()
+
+    def cmd_say(self):
+        self.say(self.ed.describe_position())
+
+    # --- audio
+    def _audio(self, dt):
+        v = self.ed.nudge_audio(dt)
+        self.say("Audio offset %+.3f s" % v)
+
+    def cmd_audio_l10(self): self._audio(-0.01)
+    def cmd_audio_r10(self): self._audio(0.01)
+    def cmd_audio_l100(self): self._audio(-0.1)
+    def cmd_audio_r100(self): self._audio(0.1)
+    def cmd_audio_l1000(self): self._audio(-1.0)
+    def cmd_audio_r1000(self): self._audio(1.0)
+
+    def cmd_audio_set(self):
+        v = self.ask("Audio offset in seconds (positive puts silence in front of the audio, negative cuts from its start):", "%.3f" % self.ed.session.opts.audio_offset)
+        if v is not None:
+            try:
+                self.say("Audio offset %+.3f s" % self.ed.set_audio_offset(float(v)))
+            except ValueError:
+                raise E.EditorError("%r is not a number" % v)
+
+    def cmd_audio_zero(self):
+        self.say("Audio offset %+.3f s" % self.ed.set_audio_offset(0.0))
+
+    def cmd_measure(self):
+        ref = self.reference or self.choose("Reference recording the chart was made against", "Audio|*.wav;*.flac;*.mp3;*.m4a;*.ogg;*.aac|All files|*.*")
+        if not ref:
+            return
+        self.reference = ref
+        with wx.BusyCursor():
+            off, text = builder.measure_offset(ref, self.ed.session)
+        self.ed.set_audio_offset(off)
+        self.say("Audio offset set to %+.3f s.\n%s\nPlay an excerpt (Ctrl+Space) to check it by ear." % (off, text))
+
+    def cmd_grid(self):
+        self.say("Grid: %s" % self.ed.cycle_grid())
+
+    def cmd_keys(self):
+        self.msg.SetValue(E.keys_help())
+        self.msg.SetInsertionPoint(0)
+        self.msg.SetFocus()
+        self.SetStatusText("Every command and its key is in the Messages box")
+
+
+def main(opts=None):
+    app = wx.App()
+    EditorFrame(opts).Show()
+    app.MainLoop()

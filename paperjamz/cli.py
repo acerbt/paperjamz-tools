@@ -97,6 +97,18 @@ def cmd_build_gui(a):
     buildgui.main(a.audio or "", a.midi or "")
 
 
+def cmd_editor(a):
+    try:
+        from . import builder, editorgui
+    except ImportError as e:
+        raise SystemExit("the editor needs numpy and wxPython (pip install numpy wxPython): %s" % e)
+    o = None
+    if a.midi or a.chart or a.beats or a.bpm:
+        o = builder.Options(role=a.role, midi=a.midi, chart=a.chart, beats=a.beats, bpm=a.bpm, audio=[a.audio] if a.audio else None,
+                            edit=a.edit, instrument=a.instrument)
+    editorgui.main(o)
+
+
 def _read_beats(path):
     out = []
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -536,6 +548,11 @@ def main(argv=None):
     p.add_argument("--data", help="the Paper Jamz folder to load at start"); p.set_defaults(fn=cmd_play_gui)
     p = sub.add_parser("build-gui", help="window for building songs: hear the chart's timing against the audio, line the audio up, build the .pjs")
     p.add_argument("--audio", help="audio file to start with"); p.add_argument("--midi", help="MIDI file to start with"); p.set_defaults(fn=cmd_build_gui)
+    p = sub.add_parser("editor", help="keyboard-driven song editor: event list, playhead, menus and keys, previews, building")
+    p.add_argument("--role", choices=("guitar", "drums"), default="guitar")
+    p.add_argument("--midi"); p.add_argument("--chart"); p.add_argument("--beats"); p.add_argument("--bpm", type=float)
+    p.add_argument("--audio"); p.add_argument("--edit"); p.add_argument("--instrument")
+    p.set_defaults(fn=cmd_editor)
     p = sub.add_parser("appfix", help="make the original app's registration page usable with a screen reader (reversible)")
     p.add_argument("--install", help="the Paper Jamz Pro install folder (the one that contains html)")
     p.add_argument("--gender", choices=["m", "f"]); p.add_argument("--country", help="two letters, e.g. US")
