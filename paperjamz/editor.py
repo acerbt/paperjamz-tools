@@ -11,8 +11,10 @@ whole steps land on the grid; nudges in milliseconds are always exact.
 """
 import bisect
 import copy
+import math
+from fractions import Fraction
 
-from . import builder, compose
+from . import builder, compose, preview
 
 TOL = 0.005                    # two things closer than this are the same place
 
@@ -23,22 +25,62 @@ class EditorError(Exception):
 
 class Item:
     """One row of the event list.  ``ref`` is where it lives: (kind, index)."""
-    __slots__ = ("kind", "t", "index", "text", "end")
+    __slots__ = ("kind", "t", "index", "text", "end", "detail")
 
-    def __init__(self, kind, t, index, text, end=None):
-        self.kind, self.t, self.index, self.text, self.end = kind, t, index, text, end
+    def __init__(self, kind, t, index, text, end=None, detail=""):
+        self.kind, self.t, self.index, self.text, self.end, self.detail = kind, t, index, text, end, detail
 
     def __repr__(self):
         return "Item(%s %.3f %s)" % (self.kind, self.t, self.text)
 
 
 KIND_NAMES = {"cue": "Strum cue", "chord": "Chord", "play": "Played stretch start", "stop": "Played stretch end"}
-# unit lengths in quarter notes (the song's tempo is per quarter note); the beat is the quarter note
-UNITS = (("whole note", 4.0), ("half note", 2.0), ("quarter note", 1.0), ("eighth note", 0.5), ("sixteenth note", 0.25),
-         ("thirty-second note", 0.125), ("sixty-fourth note", 0.0625))
+# unit lengths in quarter notes, in the order of REAPER's default grid keys 1 to 9 and 0 (the tempo is per quarter note, so the
+# beat is the quarter note); "t" is a triplet
+UNITS = (("whole note", Fraction(4)), ("half note", Fraction(2)), ("32nd note", Fraction(1, 8)), ("quarter note", Fraction(1)),
+         ("quarter note triplet", Fraction(2, 3)), ("16th note", Fraction(1, 4)), ("16th note triplet", Fraction(1, 6)),
+         ("8th note", Fraction(1, 2)), ("8th note triplet", Fraction(1, 3)), ("32nd note triplet", Fraction(1, 12)))
+DEFAULT_UNIT = 3
 # fine steps, in percent of a beat, from the finest to the coarsest; zooming in stops where a step is one tick
 ZOOM = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 200.0, 400.0)
+FPS = 30                       # frames per second for the h:m:s:f display
+TIME_FORMATS = {"bars": ("bars.beats.percent", "3.2.50 (bar 3, beat 2, halfway through it)"),
+                "clock": ("minutes:seconds.milliseconds", "1:23.456"),
+                "frames": ("hours:minutes:seconds:frames", "0:01:23:15 (30 frames per second)"),
+                "ticks": ("ticks of the song", "1560937 (18750 per second)")}
 TICK = compose.EVENT_RATE      # ticks per second: the song's own time unit (events are stored in 1/18750 s)
+
+
+CHORD_ROWS = tuple(range(compose.ROOT_LOW, compose.ROOT_LOW + 15))      # open string and frets 1 to 14: chord rows 52 to 66
+QUALITIES = ("major", "minor")
+
+
+def row_pitch_name(row):
+    return compose.NAMES[row % 12]
+
+
+def row_fret(row):
+    return row - compose.ROOT_LOW
+
+
+def row_text(row, quality="major"):
+    """'A minor, fret 5' - the chord's key and type and where it is on the neck."""
+    f = row_fret(row)
+    return "%s %s, %s" % (row_pitch_name(row), quality, "open string" if f == 0 else "fret %d" % f)
+
+
+def chord_row(c):
+    return c.root_note(0)
+
+
+def chord_description(c):
+    return row_text(chord_row(c), c.quality)
+
+
+def set_chord_row(c, row):
+    c.root_pc, c.shift = row % 12, (row - compose.ROOT_LOW) // 12
+    c.approx = False
+    c.label = c.name
 
 
 class Editor:
@@ -46,12 +88,15 @@ class Editor:
         self.session = session
         self.play = [list(p) for p in (session.play or [])]
         self.pos = 0.0
-        self.unit = 2                                  # index into UNITS: the quarter note
+        self.unit = DEFAULT_UNIT                       # index into UNITS: the quarter note
         self.snap_on = True
         self.zoom = ZOOM.index(1.0)                    # index into ZOOM: 1 % of a beat
         self.dirty = False
         self._undo, self._redo = [], []
         self._beats = None
+        self._curve = None
+        self.brush_row, self.brush_quality = chord_row(self.score.chords[0]) if self.score.chords else CHORD_ROWS[0], \
+            self.score.chords[0].quality if self.score.chords else "major"
         self._sync()
 
     # ------------------------------------------------------------ basics
@@ -76,6 +121,7 @@ class Editor:
         self.session.events = compose.events_from_score(sc)
         self.session.problems = compose.verify_events(self.session.events, sc)
         self._beats = None
+        self._curve = None
 
     def _snapshot(self):
         return copy.deepcopy((self.score.chords, self.score.cues, self.play, self.score.end))
@@ -148,35 +194,31 @@ class Editor:
         i = min(max(bisect.bisect_right(times, t + 1e-9) - 1, 0), len(times) - 2)
         return times[i], times[i + 1] - times[i]
 
-    def grid_points(self, lo, hi):
-        """Every grid line (at the current unit length) in [lo, hi]."""
-        times = [x[0] for x in self.beat_list()]
-        n = max(int(round(1 / UNITS[self.unit][1])), 1) if UNITS[self.unit][1] <= 1 else 1
-        stride = int(round(UNITS[self.unit][1])) if UNITS[self.unit][1] > 1 else 1
-        pts = []
-        for k, (a, b) in enumerate(zip(times, times[1:])):
-            if k % stride:
-                continue
-            span = b - a
-            pts += [a + span * j / n for j in range(n)]
-        pts += times[-1:]
-        return [p for p in pts if lo - 1e-9 <= p <= hi + 1e-9]
+    def curve(self):
+        if self._curve is None:
+            self._curve = compose.Curve(preview.tempo_changes(self.session.events))
+        return self._curve
+
+    def quarters(self, t):
+        return self.curve().quarters(t)
+
+    def at_quarters(self, q):
+        return self.curve().seconds(max(q, 0.0))
 
     def snap(self, t):
-        """The nearest grid line at the current unit length (t unchanged when snapping is off)."""
-        if not self.snap_on or not self.beat_list():
+        """The nearest grid line at the current unit length (t unchanged when snapping is off).  Lines are at multiples of the unit
+        counted in quarter notes from the start of the song, so triplet grids repeat every few beats."""
+        if not self.snap_on:
             return t
-        span = UNITS[self.unit][1] * self.beat_at(t)[1] * 2 + 1.0
-        pts = self.grid_points(max(t - span, 0), t + span)
-        return min(pts, key=lambda c: abs(c - t)) if pts else t
+        u = float(UNITS[self.unit][1])
+        return self.at_quarters(round(self.quarters(t) / u) * u)
 
     def grid_step(self, t, d):
         """The grid line just after (d > 0) or just before (d < 0) t at the current unit length."""
-        span = UNITS[self.unit][1] * self.beat_at(t)[1] * 2 + 1.0
-        pts = self.grid_points(max(t - span, 0), t + span)
-        if d > 0:
-            return next((p for p in pts if p > t + TOL), t)
-        return next((p for p in reversed(pts) if p < t - TOL), t)
+        u = float(UNITS[self.unit][1])
+        x = self.quarters(t) / u
+        k = (math.floor(x + 1e-6) + 1) if d > 0 else (math.ceil(x - 1e-6) - 1)
+        return self.at_quarters(max(k, 0) * u)
 
     def ticks_per_beat(self, t):
         return self.beat_at(t)[1] * TICK
@@ -227,8 +269,8 @@ class Editor:
     def move_unit(self, d):
         """Playhead to the next (or previous) grid line at the unit length."""
         t = self.grid_step(self.pos, d)
-        if abs(t - self.pos) <= TOL:
-            t = self.pos + d * UNITS[self.unit][1] * self.beat_at(self.pos)[1]
+        if abs(t - self.pos) <= TOL and d < 0:
+            t = 0.0
         return self.goto(t)
 
     def move_step(self, d):
@@ -272,6 +314,9 @@ class Editor:
         here = [i for i in self.items() if abs(i.t - self.pos) <= TOL]
         if here:
             s += "; here: " + ", ".join("%s %s" % (KIND_NAMES[i.kind].lower(), i.text) for i in here)
+        ch = self.chord_in_effect()
+        if ch:
+            s += "; chord %s" % chord_description(ch)
         if nxt:
             s += "; next: %s at %s" % (KIND_NAMES[nxt.kind].lower() + (" " + nxt.text if nxt.text else ""), self.clock(nxt.t))
         return s
@@ -286,9 +331,9 @@ class Editor:
         """Every editable event in time order: strum cues, chords, played stretches.  Beats are the grid, not items."""
         out = []
         for i, c in enumerate(self.score.chords):
-            out.append(Item("chord", c.t, i, c.name))
+            out.append(Item("chord", c.t, i, c.name, detail=chord_description(c)))
         for i, t in enumerate(self.score.cues):
-            out.append(Item("cue", t, i, ""))
+            out.append(Item("cue", t, i, "", detail=self.where(t).split(", ", 1)[-1]))
         for i, (a, b) in enumerate(self.play):
             out.append(Item("play", a, i, "to %s" % self.clock(b), end=b))
             out.append(Item("stop", b, i, "from %s" % self.clock(a)))
@@ -349,28 +394,36 @@ class Editor:
             self._edit(lambda: self.play.pop(item.index))
         self.goto(min(item.t, self.pos))
 
+    def _check_move(self, item, t):
+        """Raise EditorError when this event cannot go to t."""
+        if item.kind == "chord":
+            if item.index == 0:
+                raise EditorError("the first chord stays at 0:00")
+            if t < TOL:
+                raise EditorError("only the first chord can be at 0:00")
+        elif item.kind == "cue":
+            if t < 0:
+                raise EditorError("a cue cannot be before the start")
+            if any(abs(c - t) <= TOL for i, c in enumerate(self.score.cues) if i != item.index):
+                raise EditorError("there is already a strum cue at %s" % self.clock(t))
+        else:
+            lo, hi = self.play[item.index]
+            if (item.kind == "play" and t >= hi - TOL) or (item.kind == "stop" and t <= lo + TOL):
+                raise EditorError("a played stretch must end after it starts")
+
     def move(self, item, dt=None, to=None, snapped=False):
         """Move one event by dt seconds (exact), or to a time (snapped to the grid when ``snapped``).  -> the moved Item."""
         t = to if to is not None else item.t + dt
         if snapped:
             t = self.snap(t)
         t = max(t, 0.0)
+        self._check_move(item, t)
         if item.kind == "chord":
-            if item.index == 0:
-                raise EditorError("the first chord stays at 0:00")
-            if t < TOL:
-                raise EditorError("only the first chord can be at 0:00")
             self._edit(lambda: setattr(self.score.chords[item.index], "t", t))
         elif item.kind == "cue":
-            if any(abs(c - t) <= TOL for i, c in enumerate(self.score.cues) if i != item.index):
-                raise EditorError("there is already a strum cue at %s" % self.clock(t))
             self._edit(lambda: self.score.cues.__setitem__(item.index, t))
         else:
-            k = 0 if item.kind == "play" else 1
-            lo, hi = self.play[item.index]
-            if (k == 0 and t >= hi - TOL) or (k == 1 and t <= lo + TOL):
-                raise EditorError("a played stretch must end after it starts")
-            self._edit(lambda: self.play[item.index].__setitem__(k, t))
+            self._edit(lambda: self.play[item.index].__setitem__(0 if item.kind == "play" else 1, t))
         self.goto(t)
         return self.find(item.kind, t)
 
@@ -436,6 +489,174 @@ class Editor:
                 raise EditorError("that overlaps the stretch %s to %s" % (self.clock(x), self.clock(y)))
         self._edit(lambda: self.play.append([a, b]))
 
+    # ------------------------------------------------------------ time in other units
+    def format_time(self, t, fmt):
+        """fmt: one of TIME_FORMATS."""
+        if fmt == "bars":
+            per = int(self.score.sigs[0][1]) if self.score.sigs else 4
+            q = self.quarters(t)
+            bar, rest = divmod(q + 1e-9, per)
+            beat, frac = divmod(rest, 1.0)
+            pct = max(frac - 1e-9 / 1, 0.0) * 100.0
+            p = ("%02d" % round(pct)) if abs(pct - round(pct)) < 0.005 else ("%.2f" % pct).rstrip("0")
+            if p == "100":
+                p = "99.99"
+            return "%d.%d.%s" % (bar + 1, beat + 1, p)
+        if fmt == "clock":
+            return self.clock(t)
+        if fmt == "frames":
+            total = int(t)
+            fr = int(round((t - total) * FPS))
+            if fr == FPS:
+                total, fr = total + 1, 0
+            return "%d:%02d:%02d:%02d" % (total // 3600, total % 3600 // 60, total % 60, fr)
+        if fmt == "ticks":
+            return str(int(round(t * TICK)))
+        raise EditorError("unknown time format %r" % fmt)
+
+    def parse_time(self, text, fmt):
+        text = text.strip()
+        try:
+            if fmt == "bars":
+                parts = text.split(".", 2)
+                if len(parts) != 3:
+                    raise ValueError
+                bar, beat, pct = int(parts[0]), int(parts[1]), float(parts[2])
+                per = int(self.score.sigs[0][1]) if self.score.sigs else 4
+                if bar < 1 or not 1 <= beat <= per or not 0 <= pct < 100:
+                    raise ValueError
+                return self.at_quarters((bar - 1) * per + (beat - 1) + pct / 100.0)
+            if fmt == "clock":
+                return compose.parse_clock(text)
+            if fmt == "frames":
+                h, m, sec, fr = [int(x) for x in text.split(":")]
+                if not (0 <= m < 60 and 0 <= sec < 60 and 0 <= fr < FPS):
+                    raise ValueError
+                return h * 3600 + m * 60 + sec + fr / float(FPS)
+            if fmt == "ticks":
+                return int(text) / float(TICK)
+        except (ValueError, compose.ComposeError):
+            pass
+        raise EditorError("cannot read %r as %s; write it like %s" % (text, TIME_FORMATS[fmt][0], TIME_FORMATS[fmt][1]))
+
+    # ------------------------------------------------------------ chords: the brush and editing a chord in place
+    def brush_text(self):
+        return row_text(self.brush_row, self.brush_quality)
+
+    def brush_move(self, d):
+        """The root the next inserted chord gets: the next (or previous) of the available roots, open string to fret 14."""
+        i = CHORD_ROWS.index(self.brush_row) + d
+        if not 0 <= i < len(CHORD_ROWS):
+            raise EditorError("%s is the %s root there is" % (self.brush_text(), "highest" if d > 0 else "lowest"))
+        self.brush_row = CHORD_ROWS[i]
+        return self.brush_text()
+
+    def brush_flip(self):
+        self.brush_quality = "minor" if self.brush_quality == "major" else "major"
+        return self.brush_text()
+
+    def brush_from(self, item):
+        """Make the brush the chord of a selected chord event."""
+        if item.kind == "chord":
+            c = self.score.chords[item.index]
+            self.brush_row, self.brush_quality = chord_row(c), c.quality
+
+    def insert_brush(self, advance=False):
+        """Insert a chord with the brush's root and type at the playhead; with ``advance``, then the playhead to the next grid line."""
+        self._need_guitar("add a chord")
+        t = self.snap(self.pos)
+        t = 0.0 if t < TOL else t
+        c = compose.Chord(t, 0, self.brush_quality)
+        set_chord_row(c, self.brush_row)
+        if not self.score.chords and t > 0:
+            raise EditorError("a song starts on a chord: add the first chord at 0:00")
+
+        def go():
+            self.score.chords[:] = [x for x in self.score.chords if abs(x.t - t) > TOL]
+            self.score.chords.append(c)
+        self._edit(go)
+        it = self.find("chord", t)
+        if advance:
+            self.goto(self.grid_step(t, 1))
+        return it
+
+    def chord_root_move(self, item, d):
+        if item.kind != "chord":
+            raise EditorError("select a chord first")
+        c = self.score.chords[item.index]
+        i = CHORD_ROWS.index(chord_row(c)) + d if chord_row(c) in CHORD_ROWS else None
+        if i is None or not 0 <= i < len(CHORD_ROWS):
+            raise EditorError("%s is the %s root there is" % (chord_description(c), "highest" if d > 0 else "lowest"))
+        self._edit(lambda: set_chord_row(c, CHORD_ROWS[i]))
+        self.brush_from(item)
+        return self.find("chord", item.t)
+
+    def chord_flip(self, item):
+        if item.kind != "chord":
+            raise EditorError("select a chord first")
+        c = self.score.chords[item.index]
+
+        def go():
+            c.quality = "minor" if c.quality == "major" else "major"
+            c.approx = False
+            c.label = c.name
+        self._edit(go)
+        self.brush_from(item)
+        return self.find("chord", item.t)
+
+    def chord_in_effect(self, t=None):
+        """-> (Chord, its start) holding at t (default the playhead), or None before the first chord."""
+        t = self.pos if t is None else t
+        cur = None
+        for c in self.score.chords:
+            if c.t <= t + TOL:
+                cur = c
+        return cur
+
+    def key_in_effect(self, t=None):
+        t = self.pos if t is None else t
+        cur = None
+        for k in self.score.keys:
+            if k[0] <= t + TOL:
+                cur = k
+        return "%s %s" % (compose.NAMES[cur[1]], cur[2]) if cur else None
+
+    def set_properties(self, item, t=None, row=None, quality=None):
+        """Change an event's time (and, for a chord, its root and type) as one undoable edit."""
+        if row is not None and row not in CHORD_ROWS:
+            raise EditorError("that root is not available (open string to fret 14)")
+        if quality is not None and quality not in QUALITIES:
+            raise EditorError("the chord type must be major or minor")
+        if (row is not None or quality is not None) and item.kind != "chord":
+            raise EditorError("only chords have a root and a type")
+        if t is not None and abs(t - item.t) > TOL / 5:
+            self._check_move(item, t)
+        else:
+            t = None
+        if t is None and row is None and quality is None:
+            return item
+
+        def go():
+            if item.kind == "chord":
+                c = self.score.chords[item.index]
+                if row is not None and row != chord_row(c):
+                    set_chord_row(c, row)
+                if quality is not None and quality != c.quality:
+                    c.quality = quality
+                    c.approx = False
+                    c.label = c.name
+                if t is not None:
+                    c.t = t
+            elif item.kind == "cue":
+                if t is not None:
+                    self.score.cues[item.index] = t
+            elif t is not None:
+                self.play[item.index][0 if item.kind == "play" else 1] = t
+        self._edit(go)
+        self.goto(t if t is not None else item.t)
+        self.brush_from(item) if item.kind == "chord" else None
+        return self.find(item.kind, t if t is not None else item.t)
+
     # ------------------------------------------------------------ audio offset (belongs to the build, not the chart)
     def set_audio_offset(self, v):
         self.session.opts.audio_offset = round(float(v), 3)
@@ -474,14 +695,24 @@ COMMANDS = [
     ("undo", "Edit", "&Undo", "Ctrl+Z", "Undo the last edit"),
     ("redo", "Edit", "&Redo", "Ctrl+Y", "Redo"),
     ("insert_cue", "Edit", "Insert strum &cue at the playhead", "Insert", "Add a strum cue (on the grid when snapping is on)"),
-    ("insert_chord", "Edit", "Insert c&hord at the playhead...", "Ctrl+Insert", "Add a chord; type its name"),
-    ("rename", "Edit", "Re&name chord...", "F2", "Change the selected chord"),
+    ("insert_cue_adv", "Edit", "Insert strum cue and move on by the unit length", "Shift+Insert", "Add a cue, then the playhead to the next grid line"),
+    ("insert_brush", "Edit", "&Insert the chord shown in Chord to insert", "I", "Alt+Up and Alt+Down choose the root, Q the type"),
+    ("insert_brush_adv", "Edit", "Insert that chord and move on by the unit length", "Shift+I", "Add the chord, then the playhead to the next grid line"),
+    ("insert_chord", "Edit", "Insert c&hord by name at the playhead...", "Ctrl+Insert", "Type any chord name"),
+    ("root_up", "Edit", "Chord to insert: next root up", "Alt+Up", "Open string, then frets 1 to 14"),
+    ("root_down", "Edit", "Chord to insert: next root down", "Alt+Down", "Open string, then frets 1 to 14"),
+    ("brush_flip", "Edit", "Chord to insert: major or minor", "Q", "Flips the type of the chord to insert"),
+    ("chord_up", "Edit", "Selected chord: next root up", "Alt+Shift+Up", "Changes the chord in place"),
+    ("chord_down", "Edit", "Selected chord: next root down", "Alt+Shift+Down", "Changes the chord in place"),
+    ("chord_flip", "Edit", "Selected chord: major or minor", "Shift+Q", "Changes the chord in place"),
+    ("props", "Edit", "&Properties of the selected event...", "Enter", "Time in bars.beats.percent or h:m:s:f; a chord's root and type"),
+    ("rename", "Edit", "Re&name chord...", "F2", "Type a chord name for the selected chord"),
     ("delete", "Edit", "&Delete the selected event", "Delete", "Remove a cue, chord or played stretch edge"),
+    ("move_grid_r", "Edit", "Move selected &later by a grid unit", "P", "Onto the next grid line at the unit length (also numpad 6)"),
+    ("move_grid_l", "Edit", "Move selected &earlier by a grid unit", "Shift+P", "Onto the previous grid line (also numpad 4)"),
+    ("move_px_r", "Edit", "Move selected later by the fine step", "Alt+P", "A percentage of a beat (also Alt+numpad 6)"),
+    ("move_px_l", "Edit", "Move selected earlier by the fine step", "Alt+Shift+P", "A percentage of a beat (also Alt+numpad 4)"),
     ("here", "Edit", "Move the selected event to the &playhead", "Ctrl+Enter", "Place the playhead first, then move the event there exactly"),
-    ("move_step_l", "Edit", "Move selected &earlier by the fine step", "Ctrl+Left", "Same amount as Alt+Left moves the playhead"),
-    ("move_step_r", "Edit", "Move selected &later by the fine step", "Ctrl+Right", "Same amount as Alt+Right moves the playhead"),
-    ("move_unit_l", "Edit", "Move selected to the previous grid line", "Ctrl+Shift+Left", "By the unit length, onto the grid"),
-    ("move_unit_r", "Edit", "Move selected to the next grid line", "Ctrl+Shift+Right", "By the unit length, onto the grid"),
     ("ripple_l", "Edit", "Move everything from the playhead on earlier by the fine step", "Ctrl+Alt+Left", "Ripple edit"),
     ("ripple_r", "Edit", "Move everything from the playhead on later by the fine step", "Ctrl+Alt+Right", "Ripple edit"),
     ("quantize", "Edit", "&Quantize strum cues to the unit length", "Ctrl+U", "Snap every cue to the grid"),
@@ -490,8 +721,8 @@ COMMANDS = [
 
     ("item_r", "Go", "Next &event (chord, strum cue or stretch edge)", "Right", "Playhead to the next one"),
     ("item_l", "Go", "&Previous event", "Left", "Playhead to the previous one"),
-    ("unit_r", "Go", "Next grid line (by the &unit length)", "Alt+Shift+Right", "Set the unit length with Ctrl+Shift+1 to 7"),
-    ("unit_l", "Go", "Previous grid line (by the unit length)", "Alt+Shift+Left", "Set the unit length with Ctrl+Shift+1 to 7"),
+    ("unit_r", "Go", "Next grid line (by the &unit length)", "Alt+Shift+Right", "Set the unit length with Ctrl+Shift+1 to 9 and 0"),
+    ("unit_l", "Go", "Previous grid line (by the unit length)", "Alt+Shift+Left", "Set the unit length with Ctrl+Shift+1 to 9 and 0"),
     ("bar_r", "Go", "Next &bar", "PageDown", "Playhead one bar on"),
     ("bar_l", "Go", "Previous bar", "PageUp", "Playhead one bar back"),
     ("beat_r", "Go", "Next &beat", "Ctrl+PageDown", "Playhead one beat on"),
@@ -522,14 +753,17 @@ COMMANDS = [
     ("audio_zero", "Audio", "&Reset the audio offset", "Shift+F5", "Back to zero"),
     ("measure", "Audio", "&Measure the offset against the reference...", "F6", "Choose the recording the chart was made against"),
 
-    ("u1", "View", "Unit length: &whole note", "Ctrl+Shift+1", "Sets the unit for grid moves, snapping and quantize"),
-    ("u2", "View", "Unit length: &half note", "Ctrl+Shift+2", "Sets the unit for grid moves, snapping and quantize"),
-    ("u3", "View", "Unit length: &quarter note (a beat)", "Ctrl+Shift+3", "Sets the unit for grid moves, snapping and quantize"),
-    ("u4", "View", "Unit length: &eighth note", "Ctrl+Shift+4", "Sets the unit for grid moves, snapping and quantize"),
-    ("u5", "View", "Unit length: &sixteenth note", "Ctrl+Shift+5", "Sets the unit for grid moves, snapping and quantize"),
-    ("u6", "View", "Unit length: &32nd note", "Ctrl+Shift+6", "Sets the unit for grid moves, snapping and quantize"),
-    ("u7", "View", "Unit length: 6&4th note", "Ctrl+Shift+7", "Sets the unit for grid moves, snapping and quantize"),
-    ("snap", "View", "Snap to the grid (on or off)", "F9", "Applies to inserting; moves by grid lines always land on them"),
+    ("u1", "View", "Unit length: whole note", "Ctrl+Shift+1", "Grid for moves, snapping and quantize"),
+    ("u2", "View", "Unit length: half note", "Ctrl+Shift+2", "Grid for moves, snapping and quantize"),
+    ("u3", "View", "Unit length: 32nd note", "Ctrl+Shift+3", "Grid for moves, snapping and quantize"),
+    ("u4", "View", "Unit length: quarter note", "Ctrl+Shift+4", "Grid for moves, snapping and quantize"),
+    ("u5", "View", "Unit length: quarter note triplet", "Ctrl+Shift+5", "Grid for moves, snapping and quantize"),
+    ("u6", "View", "Unit length: 16th note", "Ctrl+Shift+6", "Grid for moves, snapping and quantize"),
+    ("u7", "View", "Unit length: 16th note triplet", "Ctrl+Shift+7", "Grid for moves, snapping and quantize"),
+    ("u8", "View", "Unit length: 8th note", "Ctrl+Shift+8", "Grid for moves, snapping and quantize"),
+    ("u9", "View", "Unit length: 8th note triplet", "Ctrl+Shift+9", "Grid for moves, snapping and quantize"),
+    ("u10", "View", "Unit length: 32nd note triplet", "Ctrl+Shift+0", "Grid for moves, snapping and quantize"),
+    ("snap", "View", "Snap to the grid on or off", "F9", "Applies to inserting; moves by grid lines always land on them"),
     ("t_beat", "View", "Hear &beat clicks", "Ctrl+1", "Check item: clicks on the beat"),
     ("t_strum", "View", "Hear &strums", "Ctrl+2", "Check item: a tone at each strum cue"),
     ("t_chord", "View", "Hear &chord changes", "Ctrl+3", "Check item: a low tone at each chord"),
@@ -539,14 +773,22 @@ COMMANDS = [
 ]
 
 
+# further keys for a command (the numpad moves events like P does; with Num Lock on, Num4 and Num6 are the digits)
+ALIASES = {"move_grid_l": ["Num4"], "move_grid_r": ["Num6"], "move_px_l": ["Alt+Num4"], "move_px_r": ["Alt+Num6"]}
+
+
+def all_keys(name, acc):
+    return ([acc] if acc else []) + ALIASES.get(name, [])
+
+
 def accelerator_problems():
     """Duplicate keys in COMMANDS (empty when fine)."""
     seen, out = {}, []
     for name, _menu, _label, acc, _help in COMMANDS:
-        if acc:
-            if acc in seen:
-                out.append("%s is used by both %s and %s" % (acc, seen[acc], name))
-            seen[acc] = name
+        for k in all_keys(name, acc):
+            if k in seen:
+                out.append("%s is used by both %s and %s" % (k, seen[k], name))
+            seen[k] = name
     return out
 
 
@@ -557,5 +799,5 @@ def keys_help():
         if menu != last:
             lines += ["", menu.upper()]
             last = menu
-        lines.append("  %-24s %s. %s" % (acc or "(menu only)", label.replace("&", "").rstrip("."), hlp))
+        lines.append("  %-24s %s. %s" % (", ".join(all_keys(_name, acc)) or "(menu only)", label.replace("&", "").rstrip("."), hlp))
     return "\n".join(lines).strip()

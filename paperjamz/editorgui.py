@@ -27,9 +27,15 @@ def _speaker():
 
 KEYNAMES = {"Left": wx.WXK_LEFT, "Right": wx.WXK_RIGHT, "Up": wx.WXK_UP, "Down": wx.WXK_DOWN, "PageUp": wx.WXK_PAGEUP,
             "PageDown": wx.WXK_PAGEDOWN, "Home": wx.WXK_HOME, "End": wx.WXK_END, "Space": wx.WXK_SPACE, "Insert": wx.WXK_INSERT,
-            "Delete": wx.WXK_DELETE, "Enter": wx.WXK_RETURN}
-# keys with no modifier that the window handles itself (menu accelerators cannot be plain letters, digits, arrows or punctuation everywhere)
-PLAIN = ("Left", "Right", "PageUp", "PageDown", "Space", "-", "=")
+            "Delete": wx.WXK_DELETE, "Enter": wx.WXK_RETURN, "Num4": wx.WXK_NUMPAD4, "Num6": wx.WXK_NUMPAD6}
+def hooked(acc):
+    """Keys the window catches itself (before the focused control sees them): everything without Ctrl except the F keys.  Ctrl
+    combinations and F keys are ordinary menu accelerators.  This is what lets Left, Right, letters and the numpad work from the list."""
+    if not acc:
+        return False
+    parts = acc.split("+")
+    last = parts[-1]
+    return "Ctrl" not in parts[:-1] and not (last.startswith("F") and last[1:].isdigit())
 
 
 def parse_key(acc):
@@ -113,6 +119,54 @@ class SettingsDialog(wx.Dialog):
                             chords=[x.strip() for x in self.chords.GetValue().split(",") if x.strip()] or None)
 
 
+class PropsDialog(wx.Dialog):
+    """Properties of one event: its time in the format you choose, and for a chord its root and type."""
+
+    def __init__(self, parent, ed, item):
+        super().__init__(parent, title="%s properties" % E.KIND_NAMES[item.kind], size=(560, 380))
+        self.ed, self.item = ed, item
+        self.fmts = list(E.TIME_FORMATS)
+        self.fmt = 0
+        sz = wx.BoxSizer(wx.VERTICAL)
+
+        def row(label, factory):
+            sz.Add(wx.StaticText(self, label=label), 0, wx.LEFT | wx.TOP, 8)
+            c = factory()
+            sz.Add(c, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+            return c
+
+        self.format = row("Time &format:", lambda: wx.Choice(self, choices=[E.TIME_FORMATS[f][0] for f in self.fmts], name="Time format"))
+        self.format.SetSelection(0)
+        self.time = row("&Time (like %s):" % E.TIME_FORMATS[self.fmts[0]][1], lambda: wx.TextCtrl(self, value=ed.format_time(item.t, self.fmts[0]), name="Time"))
+        self.root = self.kind = None
+        if item.kind == "chord":
+            c = ed.score.chords[item.index]
+            self.root = row("&Root (the key of the chord; open string to fret 14):", lambda: wx.Choice(
+                self, choices=[E.row_pitch_name(r) + (" open string" if r == E.CHORD_ROWS[0] else " fret %d" % E.row_fret(r)) for r in E.CHORD_ROWS], name="Root"))
+            self.root.SetSelection(E.CHORD_ROWS.index(E.chord_row(c)) if E.chord_row(c) in E.CHORD_ROWS else 0)
+            self.kind = row("Chord &type:", lambda: wx.Choice(self, choices=list(E.QUALITIES), name="Chord type"))
+            self.kind.SetSelection(E.QUALITIES.index(c.quality))
+            if c.approx:
+                sz.Add(wx.StaticText(self, label="The source had %s here; the nearest %s chord is used." % (c.label or "another chord", c.quality)), 0, wx.ALL, 8)
+        sz.Add(self.CreateStdDialogButtonSizer(wx.OK | wx.CANCEL), 0, wx.ALL | wx.ALIGN_RIGHT, 8)
+        self.SetSizer(sz)
+        self.format.Bind(wx.EVT_CHOICE, self.on_format)
+
+    def on_format(self, _):
+        """Show the same time in the newly chosen format (the typed text is read in the format it was shown in)."""
+        try:
+            t = self.ed.parse_time(self.time.GetValue(), self.fmts[self.fmt])
+        except E.EditorError:
+            t = self.item.t
+        self.fmt = self.format.GetSelection()
+        self.time.SetValue(self.ed.format_time(t, self.fmts[self.fmt]))
+
+    def values(self):
+        """-> (time seconds, root row or None, type or None); raises EditorError for a time that cannot be read."""
+        t = self.ed.parse_time(self.time.GetValue(), self.fmts[self.fmt])
+        return (t, E.CHORD_ROWS[self.root.GetSelection()] if self.root else None, E.QUALITIES[self.kind.GetSelection()] if self.kind else None)
+
+
 class EditorFrame(wx.Frame):
     def __init__(self, opts=None):
         super().__init__(None, title="Paper Jamz song editor", size=(980, 700))
@@ -134,8 +188,15 @@ class EditorFrame(wx.Frame):
         for i, (name, w) in enumerate((("Time", 110), ("Bar and beat", 150), ("Event", 190), ("Detail", 300))):
             self.list.InsertColumn(i, name, width=w)
         outer.Add(self.list, 1, wx.EXPAND | wx.ALL, 6)
+        self.fields = {}
+        for key, label in (("pos", "&Playhead:"), ("chord", "Chord in &effect at the playhead (and the song's key):"),
+                           ("brush", "Chord to &insert (Alt+Up and Alt+Down change the root, Q the type; I inserts it):")):
+            outer.Add(wx.StaticText(panel, label=label), 0, wx.LEFT, 8)
+            f = wx.TextCtrl(panel, style=wx.TE_READONLY, name=label.replace("&", "").strip(":").split(" (")[0])
+            outer.Add(f, 0, wx.EXPAND | wx.ALL, 4)
+            self.fields[key] = f
         outer.Add(wx.StaticText(panel, label="&Messages (also spoken when accessible_output2 is installed):"), 0, wx.LEFT, 8)
-        self.msg = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 170), name="Messages")
+        self.msg = wx.TextCtrl(panel, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 130), name="Messages")
         outer.Add(self.msg, 0, wx.EXPAND | wx.ALL, 6)
         panel.SetSizer(outer)
         self.list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_select)
@@ -158,8 +219,8 @@ class EditorFrame(wx.Frame):
             if menu not in menus:
                 menus[menu] = wx.Menu()
             check = name in ("t_beat", "t_strum", "t_chord", "t_split")
-            if acc in PLAIN:
-                text = "%s (%s)" % (label, acc)                 # handled by the window's key hook, not a menu accelerator
+            if hooked(acc):
+                text = "%s (%s)" % (label, " or ".join(E.all_keys(name, acc)))    # handled by the window's key hook, not a menu accelerator
             else:
                 text = label + ("\t" + acc if acc else "")
             item = menus[menu].Append(wx.ID_ANY, text, hlp, wx.ITEM_CHECK if check else wx.ITEM_NORMAL)
@@ -169,10 +230,10 @@ class EditorFrame(wx.Frame):
             self.Bind(wx.EVT_MENU, self.on_menu, item)
         for m in ("File", "Edit", "Play", "Go", "Audio", "View", "Help"):
             if m in menus:
-                bar.Append(menus[m], "&" + m)
+                bar.Append(menus[m], "P&layback" if m == "Play" else "&" + m)       # Alt+P is a key, so the menu cannot use P
         self.SetMenuBar(bar)
         self.menubar = bar
-        self.keymap = {parse_key(acc): name for name, _m, _l, acc, _h in E.COMMANDS if acc in PLAIN}
+        self.keymap = {parse_key(k): name for name, _m, _l, acc, _h in E.COMMANDS for k in E.all_keys(name, acc) if hooked(k)}
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
 
     def key_command(self, code, ctrl=False, alt=False, shift=False):
@@ -209,6 +270,7 @@ class EditorFrame(wx.Frame):
             h()
         except (E.EditorError, builder.BuilderError, compose.ComposeError, OSError) as e:
             self.say(str(e))
+        self.update_fields()
 
     # ---------------------------------------------------------------- talking
     def say(self, text):
@@ -244,6 +306,7 @@ class EditorFrame(wx.Frame):
             return False
         self.ed = E.Editor(s)
         self.refresh()
+        self.update_fields()
         sc = s.score
         self.say("Opened a %s song of %.1f s: %d chords, %d strum cues.%s%s" % (
             sc.role, self.ed.end(), len(sc.chords), len(sc.cues), "" if s.audio is not None else " No audio yet: choose it in Song settings to hear the preview.",
@@ -258,18 +321,23 @@ class EditorFrame(wx.Frame):
             self.list.InsertItem(i, self.ed.clock(it.t))
             self.list.SetItem(i, 1, "bar %d beat %d" % self.ed.bar_beat(it.t)[:2])
             self.list.SetItem(i, 2, E.KIND_NAMES[it.kind])
-            self.list.SetItem(i, 3, it.text)
+            self.list.SetItem(i, 3, ("%s: %s" % (it.text, it.detail)) if it.kind == "chord" else (it.detail or it.text))
         self.list.Thaw()
         self.SetTitle("%sPaper Jamz song editor%s" % ("* " if self.ed.dirty else "", " - " + os.path.basename(self.edit_path) if self.edit_path else ""))
         if select:
             self.select(select[0], select[1])
 
     def select(self, kind, t):
+        """Select an event without moving the playhead (it may have been moved on purpose, e.g. after an insert that advances)."""
         for i, it in enumerate(self.items):
             if it.kind == kind and abs(it.t - t) <= E.TOL:
-                self.list.Select(i)
-                self.list.Focus(i)
-                self.list.EnsureVisible(i)
+                self._quiet = True
+                try:
+                    self.list.Select(i)
+                    self.list.Focus(i)
+                    self.list.EnsureVisible(i)
+                finally:
+                    self._quiet = False
                 return
 
     def current(self):
@@ -280,8 +348,24 @@ class EditorFrame(wx.Frame):
 
     def on_select(self, evt):
         i = evt.GetIndex()
+        if getattr(self, "_quiet", False):
+            if 0 <= i < len(self.items) and self.ed:
+                self.ed.brush_from(self.items[i])
+            return
         if 0 <= i < len(self.items) and self.ed:
             self.ed.goto(self.items[i].t)
+            self.ed.brush_from(self.items[i])
+            self.update_fields()
+
+    def update_fields(self):
+        if not self.ed:
+            return
+        e = self.ed
+        self.fields["pos"].SetValue("%s, %s" % (e.clock(e.pos), e.where(e.pos)))
+        ch = e.chord_in_effect()
+        key = e.key_in_effect()
+        self.fields["chord"].SetValue(("%s: %s" % (ch.name, E.chord_description(ch)) if ch else "no chord yet") + ("; song key %s" % key if key else ""))
+        self.fields["brush"].SetValue(e.brush_text())
 
     def _edited(self, item=None, text=None):
         self.refresh((item.kind, item.t) if item else None)
@@ -394,11 +478,44 @@ class EditorFrame(wx.Frame):
     def _moved(self, n):
         self._edited(n, "%s %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
 
-    def cmd_move_step_l(self): self._moved(self.ed.move_selected_step(self.current(), -1))
-    def cmd_move_step_r(self): self._moved(self.ed.move_selected_step(self.current(), 1))
-    def cmd_move_unit_l(self): self._moved(self.ed.move_selected_unit(self.current(), -1))
-    def cmd_move_unit_r(self): self._moved(self.ed.move_selected_unit(self.current(), 1))
+    def cmd_move_grid_r(self): self._moved(self.ed.move_selected_unit(self.current(), 1))
+    def cmd_move_grid_l(self): self._moved(self.ed.move_selected_unit(self.current(), -1))
+    def cmd_move_px_r(self): self._moved(self.ed.move_selected_step(self.current(), 1))
+    def cmd_move_px_l(self): self._moved(self.ed.move_selected_step(self.current(), -1))
     def cmd_here(self): self._moved(self.ed.move_here(self.current()))
+
+    def cmd_insert_cue_adv(self):
+        it = self.ed.add_cue()
+        self.ed.move_unit(1)
+        self._edited(it, "Strum cue at %s; playhead on to %s" % (self.ed.clock(it.t), self.ed.clock(self.ed.pos)))
+
+    def cmd_insert_brush(self):
+        it = self.ed.insert_brush()
+        self._edited(it, "%s at %s, %s" % (E.chord_description(self.ed.score.chords[it.index]), self.ed.clock(it.t), self.ed.where(it.t)))
+
+    def cmd_insert_brush_adv(self):
+        it = self.ed.insert_brush(advance=True)
+        self._edited(it, "%s at %s; playhead on to %s" % (E.chord_description(self.ed.score.chords[it.index]), self.ed.clock(it.t), self.ed.clock(self.ed.pos)))
+
+    def cmd_root_up(self): self.say("Chord to insert: " + self.ed.brush_move(1))
+    def cmd_root_down(self): self.say("Chord to insert: " + self.ed.brush_move(-1))
+    def cmd_brush_flip(self): self.say("Chord to insert: " + self.ed.brush_flip())
+
+    def _chord_changed(self, it):
+        self._edited(it, "Chord is now %s" % E.chord_description(self.ed.score.chords[it.index]))
+
+    def cmd_chord_up(self): self._chord_changed(self.ed.chord_root_move(self.current(), 1))
+    def cmd_chord_down(self): self._chord_changed(self.ed.chord_root_move(self.current(), -1))
+    def cmd_chord_flip(self): self._chord_changed(self.ed.chord_flip(self.current()))
+
+    def cmd_props(self):
+        it = self.current()
+        with PropsDialog(self, self.ed, it) as d:
+            if d.ShowModal() != wx.ID_OK:
+                return
+            t, row, q = d.values()
+        n = self.ed.set_properties(it, t=t, row=row, quality=q)
+        self._edited(n, "%s at %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
 
     def _ripple(self, dt):
         n = self.ed.ripple(dt)
@@ -526,7 +643,8 @@ class EditorFrame(wx.Frame):
         self.say(("Fine step: " if ok else "Largest fine step already: ") + self.ed.step_text())
 
     def _unit(self, i):
-        self.say("Unit length: %s (grid lines every %s)" % (self.ed.set_unit(i), "%g beat%s" % (E.UNITS[i][1], "" if E.UNITS[i][1] == 1 else "s")))
+        self.say("Unit length: %s (a grid line every %s quarter note%s)" % (
+            self.ed.set_unit(i), "%.4g" % float(E.UNITS[i][1]), "" if E.UNITS[i][1] == 1 else "s"))
 
     def cmd_u1(self): self._unit(0)
     def cmd_u2(self): self._unit(1)
@@ -535,6 +653,9 @@ class EditorFrame(wx.Frame):
     def cmd_u5(self): self._unit(4)
     def cmd_u6(self): self._unit(5)
     def cmd_u7(self): self._unit(6)
+    def cmd_u8(self): self._unit(7)
+    def cmd_u9(self): self._unit(8)
+    def cmd_u10(self): self._unit(9)
 
     def cmd_snap(self):
         self.say("Snapping %s (unit length %s)" % ("on" if self.ed.toggle_snap() else "off", self.ed.unit_name()))

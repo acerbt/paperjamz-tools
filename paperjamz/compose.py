@@ -893,7 +893,7 @@ def edit_text(sc, play=None):
     out = ["# Paper Jamz score. Times are seconds or m:ss.sss. Lines starting with # are ignored.",
            "# play A - B   the stretch the player plays: guitar audio is in the guitar stream there and in the backing",
            "#              stream everywhere else, and strum cues outside it are dropped. No play line = everything.",
-           "# chord T NAME   replaces all chords if any chord line is present (Am, F#m7, Bb ...)",
+           "# chord T NAME [up N]   replaces all chords if any chord line is present (Am, F#m7, Bb ...); up N = N octaves higher voicing",
            "# cue T          replaces all strum cues if any cue line is present",
            "# end T          song length", ""]
     for a, b in play or []:
@@ -901,7 +901,8 @@ def edit_text(sc, play=None):
     out.append("end %s" % _clock(sc.end))
     out.append("")
     for c in sc.chords:
-        out.append("chord %s %s%s" % (_clock(c.t), c.name, "   # approximate: " + c.label if c.approx and c.label else ""))
+        out.append("chord %s %s%s%s" % (_clock(c.t), c.name, " up %d" % c.shift if c.shift else "",
+                                       "   # approximate: " + c.label if c.approx and c.label else ""))
     out.append("")
     for t in sc.cues:
         out.append("cue %s" % _clock(t))
@@ -912,14 +913,21 @@ def apply_edit_text(sc, text):
     """Apply an edited score text to `sc`. -> list of (start, end) played stretches ([] = all)."""
     chords, cues, play, end = [], [], [], None
     for n, raw in enumerate(text.splitlines(), 1):
-        line = raw.split("#")[0].strip()
+        line = re.sub(r"(^|\s)#.*$", "", raw).strip()          # a # starts a comment only at a word start: F#m is a chord
         if not line:
             continue
         w = line.split()
         try:
             if w[0] == "chord" and len(w) >= 3:
                 pc, q, ap = parse_chord_symbol(w[2])
-                chords.append(Chord(parse_clock(w[1]), pc, q, ap, w[2]))
+                shift = 0
+                if len(w) >= 5 and w[3] == "up":
+                    if not w[4].isdigit() or int(w[4]) > 3:
+                        raise ComposeError("'up' takes a number of octaves, 0 to 3")
+                    shift = int(w[4])
+                elif len(w) > 3:
+                    raise ComposeError("do not understand %r" % line)
+                chords.append(Chord(parse_clock(w[1]), pc, q, ap, w[2], shift))
             elif w[0] == "cue" and len(w) == 2:
                 cues.append(parse_clock(w[1]))
             elif w[0] == "play" and len(w) == 4 and w[2] == "-":
