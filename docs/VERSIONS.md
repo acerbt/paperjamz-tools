@@ -32,3 +32,15 @@ to exercise the app without hardware. What the fake device offers has not been l
 ## Left in 1.2
 `html/todo.txt`: "bulk uploader" and "keep tracks.php json output in line with CakePHP style", i.e. the song service was a
 PHP/CakePHP site that returned JSON.
+
+## What we have, and what is missing
+* **Windows:** installers for every release from 1.2 to 1.8, the firmware images 1.0 to 1.2, and the update feed XML files.
+* **macOS: only the 1.8 update package** (`PaperJamzProUpdateOSX.tar.bz2`). No full Mac installer and no earlier Mac
+  release have been found. The update holds the application bundle and its plug-in (with symbol names, which is why the
+  write path could be read there, see WRITE_PATH.md), the HTML/JS pages and Sparkle, but **no songs or instruments**
+  (none are in the bundle; the shipped ones come from the Windows installer and are identical across versions).
+* The Mac program is a 32-bit **i386** Mach-O. macOS dropped 32-bit programs in 10.15 (Catalina), so it cannot run on a
+  current Mac, which is the "architecture mismatch" behind a rewrite.
+* The Mac app displays its pages with Apple's **WebKit**, not the old embedded Chrome used on Windows. WebKit exposes
+  an accessibility tree to VoiceOver, which fits the report that the Mac version used to be usable that way. This is
+  **unconfirmed** here (nothing was run), and the pages and the plug-in interface are otherwise the same.
