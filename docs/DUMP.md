@@ -34,3 +34,48 @@ unpacks into `pj_app\unpacked` and reports whether `PaperJamzPro.exe` and the sh
 Note: what the feed points at is the *updater*, which may not contain the songs and instruments; the full installer is the
 one that does. Written without access to the live servers, so the download path is tested only against a local fake server.
 Nothing it fetches belongs in a repository.
+
+## `probe`: searching the old bucket by name
+
+The old bucket says 403 for a missing file and for a private one, and it will not list its contents, so the only evidence a file
+exists is an exact name that answers 200. `python -m paperjamz.cli probe` tries names (HEAD requests only, nothing is downloaded):
+
+    python -m paperjamz.cli probe --tier known             (shows the size, sends nothing)
+    python -m paperjamz.cli probe --tier known --go
+    python -m paperjamz.cli probe --tier ids --ids 500 --go
+    python -m paperjamz.cli probe --tier names --titles titles.txt --go
+
+Tiers: `known` is names the app's own files point at (release notes and updaters for 1.0 to 1.9, the Mac and firmware feeds);
+`ids` tries `<folder>/<n>.zip` in case song data was numbered by database id; `names` builds names from a list of song titles you
+write, with several spellings and instrument endings. The `ids` and `names` patterns are guesses, nothing confirms them. It is a
+dictionary search, so it can only find names it was told to try. It runs at 4 requests a second by default, slows down when the
+server asks, stops after repeated unexpected answers, writes every result to `pj_probe.jsonl` and skips those on a rerun.
+Not tested against the live bucket. Whatever it finds is for you to look at; it is not part of this project.
+
+## `catalog`: reading a saved copy of the old song list
+
+The old app asked `api.paperjamzpro.com/<lang>/songs/all` for its song list; the answer is JSON wrapped in a call such as
+`jQuery123_456({...})`. Each song has a `data_link` (the zip of chart data the app combined with your own audio file). Given a saved
+copy of that answer:
+
+    python -m paperjamz.cli catalog songs_all.txt                      (list songs and data links; sends nothing)
+    python -m paperjamz.cli catalog songs_all.txt --check              (HEAD each link on the old bucket)
+    python -m paperjamz.cli catalog songs_all.txt --save D:\pj_data    (save the links that answer 200; the folder must be outside the repo)
+
+Links on the dead `cdn.paperjamzpro.com` are pointed at the old S3 bucket, which is what that name served; links that a saved capture
+has rewritten to go through web.archive.org are unwrapped first. `--index songs.csv` writes a plain spreadsheet of the whole catalog
+and downloads nothing. `--check` tries the first five links alone and stops if none answers 200 (use `--force` to go on), then prints
+how many answered and their total size, so you can see what `--save` would take before running it. Tested on a December 2014 capture
+(965 songs, every one with a `songs/<uuid>_<date>_<time>z.zip` link); whether the bucket still serves those files is not yet known.
+
+## `fetch-catalog`: pulling the last good capture from the Wayback Machine
+
+    python -m paperjamz.cli fetch-catalog --out D:\pj_catalog
+    python -m paperjamz.cli fetch-catalog --out D:\pj_catalog --lang en --lang ja --keep-all
+
+It asks the archive's index for captures of `api.paperjamzpro.com/<lang>/songs/all`, one year at a time (one wide query is what times
+out), tries those labelled JSON or JavaScript or large enough to hold a catalog, newest first, fetching each in raw form
+(`/web/<timestamp>id_/<address>`), and keeps the newest one that reads as a catalog. It saves `songs_all_<lang>_<timestamp>.txt` and
+`captures_<lang>.json` (every capture tried and why it was kept or rejected). A year the index will not answer for is noted and
+skipped; requests are spaced out and retried with waits. `--keep-all` saves every distinct good capture, which shows how the catalog
+changed. Then run `catalog` on the saved file. Tested only against a local fake archive; not run against the real one.

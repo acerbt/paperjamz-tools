@@ -42,3 +42,11 @@ sfz_out/
 *.dump
 guitar_backup*
 flash*.bin
+
+# output of probe / catalog / fetch-catalog: copies of the old servers' files and lists never belong in the repo
+pj_probe.jsonl
+pj_catalog/
+pj_data/
+songs_all*.txt
+captures_*.json
+pj_catalog_index.csv

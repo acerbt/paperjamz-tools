@@ -297,6 +297,87 @@ def cmd_fetch_app(a):
         return _compose_error(e)
 
 
+def cmd_probe(a):
+    """Dictionary search of the old bucket: HEAD requests only, nothing is downloaded."""
+    from . import probe
+    prefixes = a.prefix or None
+    if a.tier == "known":
+        keys = probe.known_keys()
+    elif a.tier == "ids":
+        keys = probe.id_keys(a.ids, prefixes)
+    else:
+        if not a.titles:
+            return _compose_error(ValueError("--tier names needs --titles FILE (one song title per line)"))
+        with open(a.titles, encoding="utf-8") as f:
+            titles = [l.strip() for l in f if l.strip() and not l.startswith("#")]
+        keys = probe.name_keys(titles, prefixes)
+    keys = list(keys)
+    print("%d names to try on %s (about %.0f minutes at %.1f requests a second)" % (
+        len(keys), a.host, len(keys) / max(a.rate, 0.1) / 60, a.rate))
+    if not a.go:
+        for k in keys[:8]:
+            print("  e.g. %s" % k)
+        print("nothing was sent.  Add --go to run it (HEAD requests only, nothing is downloaded).")
+        return 0
+    r = probe.run(keys, host=a.host, rate=a.rate, log_path=a.log, max_requests=a.max)
+    print("tried %d, found %d%s" % (r["tried"], len(r["found"]), ("; stopped: " + r["stopped"]) if r["stopped"] else ""))
+    return 0
+
+
+def cmd_catalog(a):
+    """Read a saved copy of the old song catalog; list its links; optionally test them or save the files."""
+    from . import catalog, fetchapp, probe
+    try:
+        with open(a.file, encoding="utf-8", errors="replace") as f:
+            sl = catalog.songs(catalog.parse(f.read()))
+        info = catalog.summary(sl)
+        print("%(songs)d songs, %(with_data_link)d with a data link, %(with_lyrics)d with a lyrics link, languages %(languages)s" % info)
+        ls = catalog.links(sl)
+        if a.index:
+            import csv
+            with open(a.index, "w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerows(catalog.index_rows(sl))
+            print("wrote %s (%d songs)" % (a.index, len(sl)))
+        if not (a.quiet or a.check or a.save):
+            for t, ar, orig, url in ls:
+                print("%s - %s\n    %s" % (ar, t, url))
+        if a.check or a.save:
+            print("testing %d links (HEAD only, %.1f a second)" % (len(ls), a.rate))
+            import time
+            def slow(u):
+                time.sleep(1.0 / max(a.rate, 0.1)); return probe.head(u)
+            res = catalog.check(ls, slow, force=a.force)
+            ok = [r for r in res if r[2] == 200]
+            print("%d of %d answered 200, %.1f MB in total (%d without a size)" % (
+                len(ok), len(res), sum(r[3] or 0 for r in ok) / 1e6, sum(1 for r in ok if r[3] is None)))
+            ls = [l for l, r in zip(ls, res) if r[2] == 200]
+        if a.save:
+            catalog.save_all(ls, a.save, fetchapp.download)
+        elif a.check is False and not ls:
+            print("no data links in this catalog")
+        return 0
+    except (catalog.CatalogError, OSError) as e:
+        return _compose_error(e)
+
+
+def cmd_fetch_catalog(a):
+    """Find the newest good capture of the old song catalog in the Wayback Machine and save it."""
+    from . import wayback
+    years = range(a.first_year, a.last_year + 1) if a.first_year else None
+    res = wayback.find_catalog(a.out, langs=a.lang or ["en"], years=years, base=a.base, keep_all=a.keep_all,
+                               max_fetch=a.max_fetch, pause=a.pause)
+    bad = 0
+    for lang, r in res.items():
+        if r["best"]:
+            print("%s: newest good capture %s (%s); saved %s" % (lang, r["best"]["timestamp"], r["best"]["detail"], ", ".join(r["saved"])))
+        else:
+            bad += 1
+            print("%s: no good capture found (%d tried%s).  See captures_%s.json in %s" % (
+                lang, len(r["tried"]), ("; index failed for years " + ", ".join(map(str, r["failed_years"]))) if r["failed_years"] else "",
+                lang, a.out))
+    return 1 if bad == len(res) else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="paperjamz", description="Paper Jamz Pro .pjs/.pji tools")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -364,6 +445,32 @@ def main(argv=None):
     p.add_argument("--out", default="pj_app"); p.add_argument("--version", default="1.8")
     p.add_argument("--from", dest="source", help="use an installer you already have instead of downloading")
     p.add_argument("--no-unpack", action="store_true"); p.set_defaults(fn=cmd_fetch_app)
+    p = sub.add_parser("fetch-catalog", help="find and save the newest good Wayback capture of the old song catalog (songs/all)")
+    p.add_argument("--out", default="pj_catalog", help="folder for the saved catalog (keep it outside the repo)")
+    p.add_argument("--lang", action="append", help="language folder to look for (repeatable; default en)")
+    p.add_argument("--first-year", type=int, help="first year to ask the index about (default 2011)")
+    p.add_argument("--last-year", type=int, default=2026)
+    p.add_argument("--keep-all", action="store_true", help="save every distinct good capture, not just the newest")
+    p.add_argument("--max-fetch", type=int, default=40, help="most captures to fetch and test per language")
+    p.add_argument("--pause", type=float, default=1.0, help="seconds between requests")
+    p.add_argument("--base", default="https://web.archive.org"); p.set_defaults(fn=cmd_fetch_catalog)
+    p = sub.add_parser("catalog", help="read a saved copy of the old song catalog (songs/all) and list, test or save its data links")
+    p.add_argument("file"); p.add_argument("--check", action="store_true", help="test each link with a HEAD request")
+    p.add_argument("--save", metavar="FOLDER", help="save the links that answer 200 into FOLDER (outside the repo)")
+    p.add_argument("--rate", type=float, default=4.0)
+    p.add_argument("--index", metavar="FILE.csv", help="write a plain spreadsheet of the whole catalog (no downloads)")
+    p.add_argument("--force", action="store_true", help="with --check: keep testing even if the first few links do not answer")
+    p.add_argument("--quiet", action="store_true", help="do not print every song"); p.set_defaults(fn=cmd_catalog)
+    p = sub.add_parser("probe", help="search the old download bucket by trying names (HEAD only; shows the size first, runs only with --go)")
+    p.add_argument("--tier", choices=("known", "ids", "names"), default="known")
+    p.add_argument("--ids", type=int, default=500, help="highest number to try for --tier ids")
+    p.add_argument("--titles", help="text file, one song title per line, for --tier names")
+    p.add_argument("--prefix", action="append", help="folder under the bucket to try (repeatable; default: a built-in list)")
+    p.add_argument("--host", default="http://wowwee.pjp.assets.s3.amazonaws.com")
+    p.add_argument("--rate", type=float, default=4.0, help="requests per second (default 4)")
+    p.add_argument("--max", type=int, help="stop after this many requests")
+    p.add_argument("--log", default="pj_probe.jsonl", help="results log; a rerun skips names already in it")
+    p.add_argument("--go", action="store_true"); p.set_defaults(fn=cmd_probe)
     pc = sub.add_parser("compose", help="make a guitar or drum song's events from MIDI, a chord chart or a beat list")
     cs = pc.add_subparsers(dest="compose_cmd", required=True)
     p = cs.add_parser("tracks", help="list the tracks of a MIDI file and what each looks like"); p.add_argument("midi")
