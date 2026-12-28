@@ -1,0 +1,16 @@
+{
+ "format": 1,
+ "conflicts": [],
+ "notes": [
+  {
+   "kind": "same_title_and_artist",
+   "title": "Just a Kiss",
+   "artist": "Lady Antebellum",
+   "ids": [
+    "4e1c5309-6208-42e1-aa67-6968d10fe8b5",
+    "4ecab563-94e8-4ba2-8140-6bd9d10fe8b5"
+   ]
+  }
+ ],
+ "not_used": []
+}

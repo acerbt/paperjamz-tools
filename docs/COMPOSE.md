@@ -178,3 +178,21 @@ song's total stays two streams, so the size estimate does not change with the nu
 * A song longer than one slot (the shipped song that big spans two) is built but the slot placement is not worked out.
 * The original converter's exact resampler and gain are unknown (docs/DEVICE.md); audio is converted with ffmpeg here.
 * No sending to a device: the DFU probe is read-only by design.
+
+
+## Using a different recording (FLAC, another master, different silence)
+
+`--audio` takes anything ffmpeg can read, FLAC included (install ffmpeg first; on Windows: `winget install Gyan.FFmpeg`, then open a new Command Prompt). Without ffmpeg only 16-bit WAV is read, and the error says so.
+
+What FLAC changes: the source is cleaner, because it skips the lossy-codec step before the tool's own conversion. What it does not change: the guitar plays 18,750 Hz mono IMA ADPCM, so the sound on the device is the same quality class either way.
+
+A chart is made against one particular recording. Another copy of the song may start earlier or later. Measure the difference:
+
+    paperjamz align OLD_RECORDING NEW.flac
+
+It prints how much later (+) or earlier (-) the music is in the new file, how sure it is, and which option to use:
+
+- `--audio-offset S` moves the audio (positive: silence is put in front; negative: that much is cut from the start). Use this to keep an existing chart.
+- `--offset S` moves the chords and cues instead and leaves the audio alone.
+
+It reads the first 45 s by default and checks the last 30 s: if the two recordings drift apart (different speed, or an edit), it says so, and no single offset will fit. Two different mixes can differ by more than a shift, so listen to the start before trusting it. Not tested on real songs, only on synthetic signals and a generated 24-bit 96 kHz FLAC.

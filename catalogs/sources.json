@@ -1,0 +1,138 @@
+{
+ "format": 1,
+ "endpoint": "http://api.paperjamzpro.com/<lang>/songs/all",
+ "snapshots": [
+  {
+   "id": "en-20130602221922",
+   "lang": "en",
+   "archive_timestamp": "20130602221922",
+   "file": "raw/2013/20130602221922-en.jsonp",
+   "bytes": 738460,
+   "sha256": "d7671552ae8ad3742fc6c49f3636734c753e489861646d3795560cea316dafb1",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1370206273,
+    "count": 965
+   },
+   "callback": "jsonp1370211545142",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630"
+  },
+  {
+   "id": "en-20130602221924",
+   "lang": "en",
+   "archive_timestamp": "20130602221924",
+   "file": null,
+   "bytes": 738460,
+   "sha256": "d7671552ae8ad3742fc6c49f3636734c753e489861646d3795560cea316dafb1",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1370206273,
+    "count": 965
+   },
+   "callback": "jsonp1370211545142",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630",
+   "duplicate_of": "en-20130602221922"
+  },
+  {
+   "id": "en-20130622034452",
+   "lang": "en",
+   "archive_timestamp": "20130622034452",
+   "file": null,
+   "bytes": 738460,
+   "sha256": "d0e41aaa525484843a3365438b6ed400df6c681f13417fe2d15468bc518ea137",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1371870956,
+    "count": 965
+   },
+   "callback": "jsonp1371872684677",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630",
+   "duplicate_of": "en-20130602221922"
+  },
+  {
+   "id": "en-20130622034454",
+   "lang": "en",
+   "archive_timestamp": "20130622034454",
+   "file": null,
+   "bytes": 738460,
+   "sha256": "124ab90265eb412f7456a74ace588ecb9454f65c2965b653af7496ade42c6f76",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1371870958,
+    "count": 965
+   },
+   "callback": "jsonp1371872684677",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630",
+   "duplicate_of": "en-20130602221922"
+  },
+  {
+   "id": "en-20141226223837",
+   "lang": "en",
+   "archive_timestamp": "20141226223837",
+   "file": null,
+   "bytes": 738460,
+   "sha256": "0bb7e52665a1ba21c5802795795260b46de933a27fe2aacbaded4b72d191cc11",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1419626739,
+    "count": 965
+   },
+   "callback": "jsonp1419633514170",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630",
+   "duplicate_of": "en-20130602221922"
+  },
+  {
+   "id": "en-20141226230646",
+   "lang": "en",
+   "archive_timestamp": "20141226230646",
+   "file": null,
+   "bytes": 738460,
+   "sha256": "97d4fd3acc32e3897ec85c28b56fb14baf71acd032ec7a2151ee5f4eba318143",
+   "status": "ok",
+   "detail": "965 songs",
+   "songs": 965,
+   "envelope": {
+    "now": 1419628428,
+    "count": 965
+   },
+   "callback": "jsonp1419635198504",
+   "original_url": null,
+   "archive_digest": null,
+   "retrieval": "supplied as a saved raw response; not fetched by this build",
+   "warnings": [],
+   "songs_sha256": "ba100960883ebf7eddb33616b0e59eb778386101536f70f0fe1213b7530a7630",
+   "duplicate_of": "en-20130602221922"
+  }
+ ],
+ "failed_retrievals": []
+}

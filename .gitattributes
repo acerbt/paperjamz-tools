@@ -1,0 +1,3 @@
+# the raw captures are evidence: git must never change a byte (no line-ending conversion)
+catalogs/raw/** -text
+catalogs/**/*.json text eol=lf

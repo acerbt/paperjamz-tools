@@ -1,6 +1,7 @@
 """Command line: python -m paperjamz <command> ..."""
 import argparse
 import glob
+import json
 import os
 import struct
 import sys
@@ -163,7 +164,7 @@ def cmd_compose_make(a):
         if a.audio:
             rate = a.rate or (9375 if a.guitar_audio else audioin.RATE)
             if not a.guitar_audio and len(a.audio) == 1 and not play:
-                pcm = audioin.load(compose.parse_stem_spec(a.audio[0])[0], rate)
+                pcm = audioin.load(compose.parse_stem_spec(a.audio[0])[0], rate, offset=a.audio_offset)
             else:
                 if not a.guitar_audio:
                     raise compose.ComposeError("several --audio files, play stretches or stem ranges need --guitar-audio")
@@ -172,11 +173,11 @@ def cmd_compose_make(a):
                     path, rg, db = compose.parse_stem_spec(s)
                     if rg:
                         raise compose.ComposeError("--audio takes no @ranges (those belong to --guitar-audio stems)")
-                    bk.append((audioin.load(path, rate), db))
+                    bk.append((audioin.load(path, rate, offset=a.audio_offset), db))
                 gt = []
                 for s in a.guitar_audio:
                     path, rg, db = compose.parse_stem_spec(s)
-                    gt.append((audioin.load(path, rate), rg, db))
+                    gt.append((audioin.load(path, rate, offset=a.audio_offset), rg, db))
                 pcm, gpcm, mnotes = compose.mix_stems(bk, gt, play, rate)
                 sc.notes.extend(mnotes)
                 sc.notes.append("mixed %d backing and %d guitar stems" % (len(bk), len(gt)))
@@ -378,6 +379,14 @@ def cmd_catalog(a):
             def slow(u):
                 time.sleep(1.0 / max(a.rate, 0.1)); return probe.head(u)
             res = catalog.check(ls, slow, force=a.force)
+            if a.log:
+                import datetime
+                os.makedirs(os.path.dirname(os.path.abspath(a.log)), exist_ok=True)
+                now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                with open(a.log, "a", encoding="utf-8") as lf:
+                    for t_, u_, c_, n_ in res:
+                        lf.write(json.dumps(dict(url=u_, status=c_, length=n_, checked=now)) + "\n")
+                print("recorded %d answers in %s" % (len(res), a.log))
             ok = [r for r in res if r[2] == 200]
             print("%d of %d answered 200, %.1f MB in total (%d without a size)" % (
                 len(ok), len(res), sum(r[3] or 0 for r in ok) / 1e6, sum(1 for r in ok if r[3] is None)))
@@ -407,6 +416,61 @@ def cmd_fetch_catalog(a):
                 lang, len(r["tried"]), ("; index failed for years " + ", ".join(map(str, r["failed_years"]))) if r["failed_years"] else "",
                 lang, a.out))
     return 1 if bad == len(res) else 0
+
+
+def _catalogs_repo(a):
+    return os.path.abspath(a.repo)
+
+
+def cmd_catalogs(a):
+    """The historical catalog store: ingest raw captures, build the merged catalog, verify it."""
+    from . import catalogs
+    repo = _catalogs_repo(a)
+    try:
+        if a.catalogs_cmd == "ingest":
+            files = []
+            for pat in a.files:
+                files += sorted(glob.glob(pat)) if any(ch in pat for ch in "*?[") else [pat]
+            if not files:
+                raise catalogs.CatalogsError("no file matches %s" % " ".join(a.files))
+            catalogs.ingest(repo, files, lang=a.lang, timestamp=a.timestamp, replace=a.replace, keep_all=a.keep_all,
+                            origins=catalogs.read_origins(a.captures_report) if a.captures_report else None)
+        elif a.catalogs_cmd == "dedupe":
+            n = catalogs.dedupe(repo)
+            print("%d file(s) dropped; run catalogs build to refresh the outputs" % n)
+        elif a.catalogs_cmd == "failure":
+            catalogs.record_failure(repo, a.lang, a.timestamp, a.reason)
+            print("recorded: %s-%s could not be retrieved (%s); it will not count as an empty catalog" % (a.lang, a.timestamp, a.reason))
+        elif a.catalogs_cmd == "build":
+            catalogs.build(repo)
+        elif a.catalogs_cmd == "verify":
+            problems = catalogs.verify(repo)
+            for p in problems:
+                print("PROBLEM:", p)
+            print("the stored catalog is exactly what the raw captures produce" if not problems else "%d problem(s)" % len(problems))
+            return 1 if problems else 0
+        elif a.catalogs_cmd == "status":
+            src = catalogs.load_sources(repo)
+            for s in src["snapshots"]:
+                print("%-18s %-14s %4d songs  %s%s%s" % (s["id"], s["status"], s["songs"], s["sha256"][:12],
+                                                     ("  (bytes not kept: same songs as %s)" % s["duplicate_of"]) if s.get("duplicate_of") else "",
+                                                     ("  warnings: " + "; ".join(s["warnings"])) if s["warnings"] else ""))
+            for f in src["failed_retrievals"]:
+                print("%-18s fetch_failed    %s" % ("%s-%s" % (f["lang"], f["archive_timestamp"]), f["reason"]))
+        return 0
+    except (catalogs.CatalogsError, OSError) as e:
+        return _compose_error(e)
+
+
+def cmd_align(a):
+    """Measure how much later (or earlier) the same music starts in one recording than in another."""
+    from . import align, audioin
+    try:
+        r = align.estimate(a.reference, a.recording, max_shift=a.max_shift, window=a.window)
+        print(align.report(r, a.reference, a.recording))
+        return 0 if r["reliable"] else 1
+    except (align.AlignError, audioin.AudioError, OSError) as e:
+        return _compose_error(e)
 
 
 def main(argv=None):
@@ -487,6 +551,29 @@ def main(argv=None):
     p.add_argument("--tries", type=int, default=5, help="attempts per request before giving up on it (the archive often answers 503 at first)")
     p.add_argument("--refresh", action="store_true", help="ignore answers saved by an earlier run and ask again")
     p.add_argument("--base", default="https://web.archive.org"); p.set_defaults(fn=cmd_fetch_catalog)
+    p = sub.add_parser("align", help="measure the start offset between two recordings of the same song (for --offset / --audio-offset)")
+    p.add_argument("reference", help="the recording the chart was made against (any format ffmpeg reads)")
+    p.add_argument("recording", help="the recording you want to use instead (for example a FLAC)")
+    p.add_argument("--max-shift", type=float, default=5.0, help="largest offset to look for, in seconds (default 5)")
+    p.add_argument("--window", type=float, default=45.0, help="how many seconds from the start to compare (default 45)")
+    p.set_defaults(fn=cmd_align)
+    pg = sub.add_parser("catalogs", help="the historical song catalog: store raw captures, build the merged catalog, verify it")
+    pg.add_argument("--repo", default=".", help="repository root (holds the catalogs folder)")
+    gs = pg.add_subparsers(dest="catalogs_cmd", required=True)
+    p = gs.add_parser("ingest", help="copy saved captures into catalogs/raw byte for byte and record them")
+    p.add_argument("files", nargs="+", help="songs_all_<lang>_<14-digit archive timestamp>.txt (wildcards fine)")
+    p.add_argument("--lang"); p.add_argument("--timestamp"); p.add_argument("--replace", action="store_true")
+    p.add_argument("--keep-all", action="store_true", help="keep the bytes of captures that repeat an earlier capture's songs (by default they are only recorded)")
+    p.add_argument("--captures-report", metavar="captures_en.json", help="the report fetch-catalog wrote: fills in each capture's original address and archive digest")
+    p.set_defaults(fn=cmd_catalogs)
+    p = gs.add_parser("failure", help="record a capture that could not be retrieved (a gap, never an empty catalog)")
+    p.add_argument("--lang", required=True); p.add_argument("--timestamp", required=True); p.add_argument("--reason", required=True)
+    p.set_defaults(fn=cmd_catalogs)
+    p = gs.add_parser("dedupe", help="drop the bytes of captures whose songs repeat an earlier capture (they stay recorded)"); p.set_defaults(fn=cmd_catalogs)
+    for name, hlp in (("build", "write the merged catalog, conflicts, chart-zip file and readable retail links"),
+                      ("verify", "rebuild in memory and compare with the stored files byte for byte"),
+                      ("status", "list the recorded captures")):
+        p = gs.add_parser(name, help=hlp); p.set_defaults(fn=cmd_catalogs)
     p = sub.add_parser("catalog", help="read a saved copy of the old song catalog (songs/all) and list, test or save its data links")
     p.add_argument("file", nargs="+", help="one or more saved catalogs, oldest first (wildcards such as pj_catalog\\songs_all_en_*.txt are fine); several are merged")
     p.add_argument("--check", action="store_true", help="test each link with a HEAD request")
@@ -494,6 +581,7 @@ def main(argv=None):
     p.add_argument("--rate", type=float, default=4.0)
     p.add_argument("--diff", metavar="OTHER", help="compare with a second saved catalog (songs added, removed or changed) instead of listing")
     p.add_argument("--index", metavar="FILE.csv", help="write a plain spreadsheet of the whole catalog (no downloads)")
+    p.add_argument("--log", metavar="FILE.jsonl", help="with --check: record every answer (address, status, size, UTC time); put it in catalogs/probes/ to feed chart-zips.json")
     p.add_argument("--force", action="store_true", help="with --check: keep testing even if the first few links do not answer")
     p.add_argument("--quiet", action="store_true", help="do not print every song"); p.set_defaults(fn=cmd_catalog)
     p = sub.add_parser("probe", help="search the old download bucket by trying names (HEAD only; shows the size first, runs only with --go)")
@@ -533,6 +621,7 @@ def main(argv=None):
     p.add_argument("--save-edit", metavar="FILE", help="write the chords, cues and play stretches as an editable text file")
     p.add_argument("--edit", metavar="FILE", help="apply an edited text file (chords, cues, 'play A - B' stretches) on top of the source")
     p.add_argument("--guitar-audio", action="append", help="[repeatable; PATH[@A-B,C-D][#dB]: only those stretches are Perfect Play, elsewhere it goes into the backing] the guitar part alone: makes a two-stream song with Perfect Play (needs strum cues)")
+    p.add_argument("--audio-offset", type=float, default=0.0, help="seconds to move ALL the audio later (negative: cut that much from its start), for a recording whose start differs from the one the chart was made against (measure it with: align OLD NEW)")
     p.add_argument("--rate", type=int, help="sample rate of the stored audio (default 9375 with --guitar-audio, else 18750)")
     p.add_argument("--title"); p.add_argument("--artist"); p.add_argument("-o", "--out", help="write a .pjs here")
     p.set_defaults(fn=cmd_compose_make)

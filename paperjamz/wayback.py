@@ -58,7 +58,7 @@ def _get(url, timeout, tries=5, waits=(5, 15, 45, 90), sleep=time.sleep, log=pri
 def cdx(address, base=BASE, match="prefix", year=None, status="200", limit=500, timeout=60, **kw):
     """Captures of an address from the archive's index.  -> list of dicts (timestamp, original, statuscode, mimetype, length)."""
     q = [("url", address), ("matchType", match), ("output", "json"),
-         ("fl", "timestamp,original,statuscode,mimetype,length"), ("limit", str(limit))]
+         ("fl", "timestamp,original,statuscode,mimetype,length,digest"), ("limit", str(limit))]
     if status:
         q.append(("filter", "statuscode:" + status))
     if year:
@@ -192,7 +192,8 @@ def find_catalog(out, langs=("en",), years=None, base=BASE, keep_all=False, max_
                     break
                 ok, detail, text = test_capture(c, base=base, tries=tries, sleep=sleep, log=log)
                 fetched += 1
-                rec = dict(timestamp=c["timestamp"], mimetype=c.get("mimetype"), length=_length(c), ok=ok, detail=detail)
+                rec = dict(timestamp=c["timestamp"], original=c.get("original"), digest=c.get("digest"), statuscode=c.get("statuscode"),
+                           mimetype=c.get("mimetype"), length=_length(c), ok=ok, detail=detail)
                 tried.append(rec)
                 log("  %s  %s  %s" % (c["timestamp"], "GOOD" if ok else "no  ", detail))
                 if ok:
