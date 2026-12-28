@@ -17,7 +17,9 @@ Notes from the installer and its HTML/JS UI. No firmware image was found in the 
   chord metadata into the converter.
 * USB: WinUSB INF, class "PaperJamzClass"; firmware-upgrade-mode hardware ids `USB\VID_1A88&PID_000A` (mic),
   `000B` (guitar), `000C` (drums). Normal-mode ids are not in the INF. Instruments power on over USB (mini-B) as well as 4 AA.
-* Song/firmware services (long offline): an app-cast XML for firmware and the app, a songs API, and a lyrics CDN
-  (hostnames are in the shipped `pj-namespace.js`).
+* Song/firmware services: an app-cast XML for firmware and the app, a songs API, and a lyrics CDN (hostnames are in the
+  shipped `pj-namespace.js`). Not all of it is gone: the update feeds and at least some of the files they point to were still
+  answering in December 2026 (the old S3 bucket answers 403 for both missing and private files, so only a 200 means a file
+  exists). The songs API and lyrics CDN were not checked.
 * The encoder lives in `PaperJamzPro.exe` (a decode/encode pair around `0x441B80` / `0x441C90`, driven by a
   song-encode loop at `0x429D90`); the `.pji` validator is near `0x4363B0`.

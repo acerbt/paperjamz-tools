@@ -15,8 +15,12 @@ to say what these files are for. **This repository contains no WowWee audio, son
 software.** It documents the file formats so the files can be read, preserved and used with other tools.
 
 Where the files come from: the official Windows desktop software (version 1.8, the last release) installs them into
-`Documents/Paper Jamz`. This project does not download or host anything, and as far as we know no official server for
-the software is still running. Use your own copy.
+`Documents/Paper Jamz`. This repository hosts none of it. Part of the old server infrastructure was still answering in
+December 2026 (the app's update feed and at least some of what it points to), and `python -m paperjamz fetch-app`
+can download the 1.8 app from that feed to **your** computer, check its size and print its SHA-256 (see `docs/DUMP.md`).
+Which downloads still exist can change or disappear at any time, and a `403` from the old bucket means "not there or not
+allowed", so only a `200` counts. If you already have an installer, use it: every command accepts it directly.
+Nothing is downloaded unless you run `fetch-app`.
 
 ## Where to point it
 
