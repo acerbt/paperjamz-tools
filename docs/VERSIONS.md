@@ -42,5 +42,6 @@ PHP/CakePHP site that returned JSON.
 * The Mac program is a 32-bit **i386** Mach-O. macOS dropped 32-bit programs in 10.15 (Catalina), so it cannot run on a
   current Mac, which is the "architecture mismatch" behind a rewrite.
 * The Mac app displays its pages with Apple's **WebKit**, not the old embedded Chrome used on Windows. WebKit exposes
-  an accessibility tree to VoiceOver, which fits the report that the Mac version used to be usable that way. This is
-  **unconfirmed** here (nothing was run), and the pages and the plug-in interface are otherwise the same.
+  an accessibility tree, and **VoiceOver is known to work with the Mac version** (reported by the project owner, from use).
+  The pages and the plug-in interface are otherwise the same as Windows, so the pages themselves can be read by a screen
+  reader; what breaks on Windows is only the 2011 browser engine that hosts them.

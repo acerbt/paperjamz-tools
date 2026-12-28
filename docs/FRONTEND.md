@@ -26,6 +26,17 @@ Stored keys: `registerInfo`, `registerObj`, `languagePref`, `library`, `metadata
 The device model it works with is the one in `docs/DEVICE.md`: a unit has song slots and an instrument set; "sync" is a
 list of slot changes written over DFU.
 
+## Better route: the original pages in a modern browser, with our own plug-in behind them
+
+VoiceOver works with the Mac app, which shows the same HTML pages in WebKit. So the pages are usable by a screen reader;
+only the Windows host (Chrome 7, no accessibility tree) is the problem. The pages talk to the program only through
+`rawPlugin()` (table above). A **shim** can serve those same pages, taken from the user's own installed copy and never
+shipped in this repository, to a current browser or WebView2 on the local machine, with `rawPlugin()` replaced by a
+small script that calls our Python code (library scan, conversion, device read, and, when it exists, sync). The original look
+and flow stay for sighted users, and a screen reader gets a real accessibility tree. The Ctrl+T "Fake device" mode gives a
+model for what a pretend unit has to report. Open questions: what each call returns exactly (the page scripts show it),
+and the pages' use of 2011-era browser features, which a modern browser should handle.
+
 ## Plan, smallest safe step first
 
 1. **Read-only device manager (possible now).** A wx window with labelled controls (each label created just before its
