@@ -86,3 +86,22 @@ def test_get_retries_then_gives_up():
     with pytest.raises(w.WaybackError):
         w._get("http://127.0.0.1:1/x", 1, tries=3, waits=(1, 2), sleep=sleeps.append, log=lambda m: None)
     assert sleeps == [1, 2]
+
+
+def test_rerun_uses_saved_answers_and_only_retries_the_failed_year(base, tmp_path):
+    first = run(base, tmp_path)["en"]
+    assert first["best"]["timestamp"] == "20141226000000"
+    HITS.clear()
+    second = w.find_catalog(str(tmp_path), base=base, years=range(2012, 2021), log=lambda m: None, sleep=lambda s: None, pause=0, tries=2)["en"]
+    assert second["best"]["timestamp"] == "20141226000000" and second["saved"] == first["saved"]
+    cdx_years = {urllib.parse.parse_qs(urllib.parse.urlsplit(h).query).get("from", [""])[0] for h in HITS if "/cdx/" in h}
+    assert cdx_years == {"2013"}                      # only the year that failed is asked again (2 tries)
+    assert not any("/web/" in h for h in HITS)         # nothing is fetched again
+    assert all(t.get("reused") for t in second["tried"])
+
+
+def test_refresh_asks_everything_again(base, tmp_path):
+    run(base, tmp_path)
+    HITS.clear()
+    w.find_catalog(str(tmp_path), base=base, years=range(2012, 2021), log=lambda m: None, sleep=lambda s: None, pause=0, tries=1, refresh=True)
+    assert any("/web/" in h for h in HITS)

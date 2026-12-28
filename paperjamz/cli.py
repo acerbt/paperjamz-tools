@@ -365,7 +365,7 @@ def cmd_fetch_catalog(a):
     from . import wayback
     years = range(a.first_year, a.last_year + 1) if a.first_year else None
     res = wayback.find_catalog(a.out, langs=a.lang or ["en"], years=years, base=a.base, keep_all=a.keep_all,
-                               max_fetch=a.max_fetch, pause=a.pause)
+                               max_fetch=a.max_fetch, pause=a.pause, tries=a.tries, refresh=a.refresh)
     bad = 0
     for lang, r in res.items():
         if r["best"]:
@@ -453,6 +453,8 @@ def main(argv=None):
     p.add_argument("--keep-all", action="store_true", help="save every distinct good capture, not just the newest")
     p.add_argument("--max-fetch", type=int, default=40, help="most captures to fetch and test per language")
     p.add_argument("--pause", type=float, default=1.0, help="seconds between requests")
+    p.add_argument("--tries", type=int, default=5, help="attempts per request before giving up on it (the archive often answers 503 at first)")
+    p.add_argument("--refresh", action="store_true", help="ignore answers saved by an earlier run and ask again")
     p.add_argument("--base", default="https://web.archive.org"); p.set_defaults(fn=cmd_fetch_catalog)
     p = sub.add_parser("catalog", help="read a saved copy of the old song catalog (songs/all) and list, test or save its data links")
     p.add_argument("file"); p.add_argument("--check", action="store_true", help="test each link with a HEAD request")

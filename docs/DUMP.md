@@ -77,5 +77,7 @@ It asks the archive's index for captures of `api.paperjamzpro.com/<lang>/songs/a
 out), tries those labelled JSON or JavaScript or large enough to hold a catalog, newest first, fetching each in raw form
 (`/web/<timestamp>id_/<address>`), and keeps the newest one that reads as a catalog. It saves `songs_all_<lang>_<timestamp>.txt` and
 `captures_<lang>.json` (every capture tried and why it was kept or rejected). A year the index will not answer for is noted and
-skipped; requests are spaced out and retried with waits. `--keep-all` saves every distinct good capture, which shows how the catalog
+skipped; requests are spaced out and retried with waits (`--tries`, default 5, because the archive often answers 503 at first). Each year's answer
+and each verdict is saved in the output folder as it arrives (`cdx_cache_<lang>.json`, `captures_<lang>.json`), so a stopped or interrupted run
+can simply be run again: it skips what is settled and asks again only for years that failed (`--refresh` ignores the saved answers). `--keep-all` saves every distinct good capture, which shows how the catalog
 changed. Then run `catalog` on the saved file. Tested only against a local fake archive; not run against the real one.

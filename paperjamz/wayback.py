@@ -34,7 +34,7 @@ class WaybackError(Exception):
     pass
 
 
-def _get(url, timeout, tries=3, waits=(5, 15, 45), sleep=time.sleep, log=print):
+def _get(url, timeout, tries=5, waits=(5, 15, 45, 90), sleep=time.sleep, log=print):
     """GET with retries for timeouts, 429 and 5xx.  A 400/403/404 is final.  -> bytes."""
     last = "no answer"
     for i in range(tries):
@@ -75,21 +75,46 @@ def cdx(address, base=BASE, match="prefix", year=None, status="200", limit=500, 
     return [dict(zip(rows[0], r)) for r in rows[1:]]
 
 
-def list_captures(address, years, base=BASE, log=print, sleep=time.sleep, pause=1.0, **kw):
-    """Ask the index year by year.  -> (captures, years that failed)."""
+def _write_json(path, obj):
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, indent=1)
+    os.replace(tmp, path)
+
+
+def _read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def list_captures(address, years, base=BASE, log=print, sleep=time.sleep, pause=1.0, cache_path=None, refresh=False, **kw):
+    """Ask the index year by year.  Each answered year is saved to cache_path at once, so a rerun does not ask again (the current
+    year is never saved: it can still grow).  -> (captures, years that failed)."""
+    cache = {} if (refresh or not cache_path) else _read_json(cache_path)
+    this_year = datetime.date.today().year
     caps, failed, seen = [], [], set()
     for y in years:
-        try:
-            got = cdx(address, base=base, year=y, sleep=sleep, log=log, **kw)
-        except WaybackError as e:
-            log("%s: the index did not answer (%s); skipped" % (y, e))
-            failed.append(y)
-            continue
+        if str(y) in cache:
+            got = cache[str(y)]
+            log("%s: %d captures (saved answer from an earlier run)" % (y, len(got)))
+        else:
+            try:
+                got = cdx(address, base=base, year=y, sleep=sleep, log=log, **kw)
+            except WaybackError as e:
+                log("%s: the index did not answer (%s); skipped, a rerun will try it again" % (y, e))
+                failed.append(y)
+                continue
+            if cache_path and y != this_year:
+                cache[str(y)] = got
+                _write_json(cache_path, cache)
+            log("%s: %d captures" % (y, len(got)))
+            sleep(pause)
         new = [c for c in got if (c["timestamp"], c["original"]) not in seen]
         seen.update((c["timestamp"], c["original"]) for c in new)
         caps += new
-        log("%s: %d captures" % (y, len(new)))
-        sleep(pause)
     return caps, failed
 
 
@@ -132,41 +157,57 @@ def test_capture(c, base=BASE, timeout=120, **kw):
 
 
 def find_catalog(out, langs=("en",), years=None, base=BASE, keep_all=False, max_fetch=40, min_length=20000,
-                 log=print, sleep=time.sleep, pause=1.0):
-    """List, test and save.  -> dict(lang -> dict(saved=[paths], tried=[records], failed_years=[...], best=record or None))."""
+                 log=print, sleep=time.sleep, pause=1.0, tries=5, refresh=False):
+    """List, test and save.  Answers are kept in ``out`` so a rerun carries on instead of starting again (refresh=True ignores them).
+    -> dict(lang -> dict(saved=[paths], tried=[records], failed_years=[...], best=record or None))."""
     years = list(years) if years else list(range(2011, datetime.date.today().year + 1))
     os.makedirs(out, exist_ok=True)
     result = {}
     for lang in langs:
         address = "%s/%s/songs/all" % (API_HOST, lang)
         log("== %s: asking the archive's index for captures of %s" % (lang, address))
-        caps, failed = list_captures(address, years, base=base, log=log, sleep=sleep, pause=pause)
+        report_path = os.path.join(out, "captures_%s.json" % lang)
+        prev = {} if refresh else {t["timestamp"]: t for t in _read_json(report_path).get("tried", [])}
+        caps, failed = list_captures(address, years, base=base, log=log, sleep=sleep, pause=pause, tries=tries,
+                                     cache_path=os.path.join(out, "cdx_cache_%s.json" % lang), refresh=refresh)
         likely, rest = order(caps, min_length)
         log("%d captures; %d look plausible" % (len(caps), len(likely)))
-        tried, saved, best, digests = [], [], None, set()
-        for i, c in enumerate(likely + rest):
-            if best and (i >= len(likely) or not keep_all):
-                break          # newest-first: once a good one is found nothing newer is left; the rest are only a fallback
-            if len(tried) >= max_fetch:
-                log("reached --max-fetch (%d)" % max_fetch)
-                break
-            ok, detail, text = test_capture(c, base=base, sleep=sleep, log=log)
-            rec = dict(timestamp=c["timestamp"], mimetype=c.get("mimetype"), length=_length(c), ok=ok, detail=detail)
-            tried.append(rec)
-            log("  %s  %s  %s" % (c["timestamp"], "GOOD" if ok else "no  ", detail))
-            if ok:
-                d = hashlib.sha256(text.encode("utf-8")).hexdigest()
-                if d not in digests:
-                    digests.add(d)
-                    path = os.path.join(out, "songs_all_%s_%s.txt" % (lang, c["timestamp"]))
-                    with open(path, "w", encoding="utf-8", newline="") as f:
-                        f.write(text)
-                    saved.append(path)
-                    rec["saved"] = path
-                if best is None:
-                    best = rec
-            sleep(pause)
-        with open(os.path.join(out, "captures_%s.json" % lang), "w", encoding="utf-8") as f:
-            json.dump(dict(address=address, listed=len(caps), failed_years=failed, tried=tried), f, indent=1)
+        tried, saved, best, digests, fetched = [], [], None, set(), 0
+        try:
+            for i, c in enumerate(likely + rest):
+                if best and (i >= len(likely) or not keep_all):
+                    break          # newest-first: once a good one is found nothing newer is left; the rest are only a fallback
+                old = prev.get(c["timestamp"])
+                if old and ((old["ok"] and os.path.exists(old.get("saved") or "")) or
+                            (not old["ok"] and not old["detail"].startswith("could not fetch"))):
+                    rec = dict(old, reused=True)       # settled in an earlier run: not fetched again
+                    tried.append(rec)
+                    log("  %s  %s  %s (from an earlier run)" % (c["timestamp"], "GOOD" if rec["ok"] else "no  ", rec["detail"]))
+                    if rec["ok"]:
+                        saved.append(rec["saved"])
+                        best = best or rec
+                    continue
+                if fetched >= max_fetch:
+                    log("reached --max-fetch (%d); run it again to go on" % max_fetch)
+                    break
+                ok, detail, text = test_capture(c, base=base, tries=tries, sleep=sleep, log=log)
+                fetched += 1
+                rec = dict(timestamp=c["timestamp"], mimetype=c.get("mimetype"), length=_length(c), ok=ok, detail=detail)
+                tried.append(rec)
+                log("  %s  %s  %s" % (c["timestamp"], "GOOD" if ok else "no  ", detail))
+                if ok:
+                    d = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                    if d not in digests:
+                        digests.add(d)
+                        path = os.path.join(out, "songs_all_%s_%s.txt" % (lang, c["timestamp"]))
+                        with open(path, "w", encoding="utf-8", newline="") as f:
+                            f.write(text)
+                        saved.append(path)
+                        rec["saved"] = path
+                    best = best or rec
+                _write_json(report_path, dict(address=address, listed=len(caps), failed_years=failed, tried=tried))
+                sleep(pause)
+        finally:
+            _write_json(report_path, dict(address=address, listed=len(caps), failed_years=failed, tried=tried))
         result[lang] = dict(saved=saved, tried=tried, failed_years=failed, best=best)
     return result
