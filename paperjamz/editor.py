@@ -33,7 +33,12 @@ class Item:
 
 
 KIND_NAMES = {"cue": "Strum cue", "chord": "Chord", "play": "Played stretch start", "stop": "Played stretch end"}
-GRIDS = (("off", None), ("beat", 1.0), ("half beat", 0.5), ("quarter beat", 0.25))
+# unit lengths in quarter notes (the song's tempo is per quarter note); the beat is the quarter note
+UNITS = (("whole note", 4.0), ("half note", 2.0), ("quarter note", 1.0), ("eighth note", 0.5), ("sixteenth note", 0.25),
+         ("thirty-second note", 0.125), ("sixty-fourth note", 0.0625))
+# fine steps, in percent of a beat, from the finest to the coarsest; zooming in stops where a step is one tick
+ZOOM = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 200.0, 400.0)
+TICK = compose.EVENT_RATE      # ticks per second: the song's own time unit (events are stored in 1/18750 s)
 
 
 class Editor:
@@ -41,7 +46,9 @@ class Editor:
         self.session = session
         self.play = [list(p) for p in (session.play or [])]
         self.pos = 0.0
-        self.grid = 1                                  # index into GRIDS: snapping on, to the beat
+        self.unit = 2                                  # index into UNITS: the quarter note
+        self.snap_on = True
+        self.zoom = ZOOM.index(1.0)                    # index into ZOOM: 1 % of a beat
         self.dirty = False
         self._undo, self._redo = [], []
         self._beats = None
@@ -130,41 +137,84 @@ class Editor:
                 near = "%d ms before beat %d" % (round((b[i][0] - t) * 1000), (beat % (int(self.score.sigs[0][1]) if self.score.sigs else 4)) + 1)
         return "bar %d beat %d, %s" % (bar, beat, near)
 
+    def unit_name(self):
+        return UNITS[self.unit][0]
+
+    def beat_at(self, t):
+        """-> (start, length) in seconds of the beat that holds t."""
+        times = [x[0] for x in self.beat_list()]
+        if len(times) < 2:
+            return 0.0, 0.5
+        i = min(max(bisect.bisect_right(times, t + 1e-9) - 1, 0), len(times) - 2)
+        return times[i], times[i + 1] - times[i]
+
+    def grid_points(self, lo, hi):
+        """Every grid line (at the current unit length) in [lo, hi]."""
+        times = [x[0] for x in self.beat_list()]
+        n = max(int(round(1 / UNITS[self.unit][1])), 1) if UNITS[self.unit][1] <= 1 else 1
+        stride = int(round(UNITS[self.unit][1])) if UNITS[self.unit][1] > 1 else 1
+        pts = []
+        for k, (a, b) in enumerate(zip(times, times[1:])):
+            if k % stride:
+                continue
+            span = b - a
+            pts += [a + span * j / n for j in range(n)]
+        pts += times[-1:]
+        return [p for p in pts if lo - 1e-9 <= p <= hi + 1e-9]
+
     def snap(self, t):
-        """The nearest grid time at the current grid size (t unchanged when snapping is off)."""
-        step = GRIDS[self.grid][1]
-        b = self.beat_list()
-        if step is None or not b:
+        """The nearest grid line at the current unit length (t unchanged when snapping is off)."""
+        if not self.snap_on or not self.beat_list():
             return t
-        times = [x[0] for x in b]
-        cands = []
-        for i in (bisect.bisect_left(times, t) - 1, bisect.bisect_left(times, t)):
-            if 0 <= i < len(times):
-                a = times[i]
-                nxt = times[i + 1] if i + 1 < len(times) else a + (times[i] - times[i - 1] if i else 0.5)
-                n = int(round(1 / step))
-                cands += [a + (nxt - a) * k / n for k in range(n + 1)]
-        return min(cands, key=lambda c: abs(c - t)) if cands else t
+        span = UNITS[self.unit][1] * self.beat_at(t)[1] * 2 + 1.0
+        pts = self.grid_points(max(t - span, 0), t + span)
+        return min(pts, key=lambda c: abs(c - t)) if pts else t
 
     def grid_step(self, t, d):
-        """The grid time just after (d > 0) or just before (d < 0) t, at the current grid size (a beat when snapping is off)."""
-        step = GRIDS[self.grid][1] or 1.0
-        times = [x[0] for x in self.beat_list()]
-        n = int(round(1 / step))
-        pts = []
-        for a, b in zip(times, times[1:]):
-            pts += [a + (b - a) * k / n for k in range(n)]
-        pts += times[-1:]
+        """The grid line just after (d > 0) or just before (d < 0) t at the current unit length."""
+        span = UNITS[self.unit][1] * self.beat_at(t)[1] * 2 + 1.0
+        pts = self.grid_points(max(t - span, 0), t + span)
         if d > 0:
             return next((p for p in pts if p > t + TOL), t)
         return next((p for p in reversed(pts) if p < t - TOL), t)
 
-    def grid_name(self):
-        return GRIDS[self.grid][0]
+    def ticks_per_beat(self, t):
+        return self.beat_at(t)[1] * TICK
 
-    def cycle_grid(self):
-        self.grid = (self.grid + 1) % len(GRIDS)
-        return self.grid_name()
+    def step_ticks(self, t=None):
+        """The fine step at the current zoom, in ticks (at least 1) at time t (default the playhead)."""
+        tpb = self.ticks_per_beat(self.pos if t is None else t)
+        return max(int(round(ZOOM[self.zoom] / 100.0 * tpb)), 1)
+
+    def step_seconds(self, t=None):
+        return self.step_ticks(t) / float(TICK)
+
+    def step_text(self, t=None):
+        tk = self.step_ticks(t)
+        pct = ZOOM[self.zoom]
+        shown = "1 tick" if tk == 1 and pct / 100.0 * self.ticks_per_beat(self.pos if t is None else t) <= 1.0 else "%g%% of a beat" % pct
+        return "%s (%d tick%s, %.3f ms)" % (shown, tk, "" if tk == 1 else "s", tk * 1000.0 / TICK)
+
+    def zoom_in(self):
+        """Finer fine steps.  Stops where the step is one tick of the song (a beat holds ticks_per_beat of them at this tempo)."""
+        if self.step_ticks() <= 1 or self.zoom == 0:
+            return False
+        self.zoom -= 1
+        return True
+
+    def zoom_out(self):
+        if self.zoom >= len(ZOOM) - 1:
+            return False
+        self.zoom += 1
+        return True
+
+    def set_unit(self, i):
+        self.unit = min(max(i, 0), len(UNITS) - 1)
+        return UNITS[self.unit][0]
+
+    def toggle_snap(self):
+        self.snap_on = not self.snap_on
+        return self.snap_on
 
     # ------------------------------------------------------------ moving the playhead
     def goto(self, t):
@@ -173,6 +223,17 @@ class Editor:
 
     def move_by(self, seconds):
         return self.goto(self.pos + seconds)
+
+    def move_unit(self, d):
+        """Playhead to the next (or previous) grid line at the unit length."""
+        t = self.grid_step(self.pos, d)
+        if abs(t - self.pos) <= TOL:
+            t = self.pos + d * UNITS[self.unit][1] * self.beat_at(self.pos)[1]
+        return self.goto(t)
+
+    def move_step(self, d):
+        """Playhead by the fine step (a percentage of a beat, or ticks), exactly."""
+        return self.goto(self.pos + d * self.step_seconds())
 
     def move_beats(self, n):
         """Playhead to the nth beat from here (the next one, when it is between beats and n is 1)."""
@@ -334,10 +395,9 @@ class Editor:
 
     def quantize(self, items=None):
         """Snap strum cues (all, or the given items) to the current grid.  -> how many moved."""
-        if GRIDS[self.grid][1] is None:
-            raise EditorError("snapping is off: choose a grid first (View, Grid)")
         which = {i.index for i in (items or self.items()) if i.kind == "cue"}
         n = [0]
+        was, self.snap_on = self.snap_on, True
 
         def go():
             new = list(self.score.cues)
@@ -347,8 +407,26 @@ class Editor:
                     n[0] += 1
                 new[i] = s
             self.score.cues = sorted(set(round(x, 6) for x in new))
-        self._edit(go)
+        try:
+            self._edit(go)
+        finally:
+            self.snap_on = was
         return n[0]
+
+    def move_selected_unit(self, item, d):
+        """Move one event to the next (or previous) grid line at the unit length."""
+        t = self.grid_step(item.t, d)
+        if abs(t - item.t) <= TOL:
+            raise EditorError("no grid line that way")
+        return self.move(item, to=t)
+
+    def move_selected_step(self, item, d):
+        """Move one event by the fine step (a percentage of a beat, or ticks)."""
+        return self.move(item, dt=d * self.step_seconds(item.t))
+
+    def move_here(self, item):
+        """Move one event exactly to the playhead."""
+        return self.move(item, to=self.pos)
 
     def add_play(self, a, b):
         if b <= a:
@@ -399,35 +477,40 @@ COMMANDS = [
     ("insert_chord", "Edit", "Insert c&hord at the playhead...", "Ctrl+Insert", "Add a chord; type its name"),
     ("rename", "Edit", "Re&name chord...", "F2", "Change the selected chord"),
     ("delete", "Edit", "&Delete the selected event", "Delete", "Remove a cue, chord or played stretch edge"),
-    ("nudge_l", "Edit", "Move selected &earlier by 10 ms", "Alt+Left", "Exact nudge"),
-    ("nudge_r", "Edit", "Move selected &later by 10 ms", "Alt+Right", "Exact nudge"),
-    ("nudge_l100", "Edit", "Move selected earlier by 100 ms", "Alt+Shift+Left", "Exact nudge"),
-    ("nudge_r100", "Edit", "Move selected later by 100 ms", "Alt+Shift+Right", "Exact nudge"),
-    ("move_l", "Edit", "Move selected to the previous grid step", "Ctrl+Alt+Left", "Move by one grid step"),
-    ("move_r", "Edit", "Move selected to the next grid step", "Ctrl+Alt+Right", "Move by one grid step"),
-    ("ripple_l", "Edit", "Move everything from the playhead on 10 ms earlier", "Ctrl+Alt+Shift+Left", "Ripple edit"),
-    ("ripple_r", "Edit", "Move everything from the playhead on 10 ms later", "Ctrl+Alt+Shift+Right", "Ripple edit"),
-    ("quantize", "Edit", "&Quantize strum cues to the grid", "Ctrl+U", "Snap every cue to the grid"),
+    ("here", "Edit", "Move the selected event to the &playhead", "Ctrl+Enter", "Place the playhead first, then move the event there exactly"),
+    ("move_step_l", "Edit", "Move selected &earlier by the fine step", "Ctrl+Left", "Same amount as Alt+Left moves the playhead"),
+    ("move_step_r", "Edit", "Move selected &later by the fine step", "Ctrl+Right", "Same amount as Alt+Right moves the playhead"),
+    ("move_unit_l", "Edit", "Move selected to the previous grid line", "Ctrl+Shift+Left", "By the unit length, onto the grid"),
+    ("move_unit_r", "Edit", "Move selected to the next grid line", "Ctrl+Shift+Right", "By the unit length, onto the grid"),
+    ("ripple_l", "Edit", "Move everything from the playhead on earlier by the fine step", "Ctrl+Alt+Left", "Ripple edit"),
+    ("ripple_r", "Edit", "Move everything from the playhead on later by the fine step", "Ctrl+Alt+Right", "Ripple edit"),
+    ("quantize", "Edit", "&Quantize strum cues to the unit length", "Ctrl+U", "Snap every cue to the grid"),
     ("play_start", "Edit", "Start a played stretch at the playhead", "Ctrl+Shift+B", "For guitar-only audio (Perfect Play): the start"),
     ("play_end", "Edit", "End the played stretch at the playhead", "Ctrl+Shift+E", "The end of the stretch begun with the previous command"),
+
+    ("item_r", "Go", "Next &event (chord, strum cue or stretch edge)", "Right", "Playhead to the next one"),
+    ("item_l", "Go", "&Previous event", "Left", "Playhead to the previous one"),
+    ("unit_r", "Go", "Next grid line (by the &unit length)", "Alt+Shift+Right", "Set the unit length with Ctrl+Shift+1 to 7"),
+    ("unit_l", "Go", "Previous grid line (by the unit length)", "Alt+Shift+Left", "Set the unit length with Ctrl+Shift+1 to 7"),
+    ("bar_r", "Go", "Next &bar", "PageDown", "Playhead one bar on"),
+    ("bar_l", "Go", "Previous bar", "PageUp", "Playhead one bar back"),
+    ("beat_r", "Go", "Next &beat", "Ctrl+PageDown", "Playhead one beat on"),
+    ("beat_l", "Go", "Previous beat", "Ctrl+PageUp", "Playhead one beat back"),
+    ("step_r", "Go", "Forward by the &fine step", "Alt+Right", "A percentage of a beat; - makes it larger, = smaller, down to one tick"),
+    ("step_l", "Go", "Back by the fine step", "Alt+Left", "A percentage of a beat; - makes it larger, = smaller, down to one tick"),
+    ("zoom_out", "Go", "Fine step &larger (zoom out)", "-", "Coarser steps for Alt+Left and Alt+Right"),
+    ("zoom_in", "Go", "Fine step &smaller (zoom in)", "=", "Finer steps, down to one tick of the song"),
+    ("ten_r", "Go", "Forward 10 seconds", "Alt+PageDown", "Playhead 10 seconds on"),
+    ("ten_l", "Go", "Back 10 seconds", "Alt+PageUp", "Playhead 10 seconds back"),
+    ("start", "Go", "Song &start", "Ctrl+Home", "Playhead to 0:00"),
+    ("finish", "Go", "Song &end", "Ctrl+End", "Playhead to the end"),
+    ("goto", "Go", "&Go to time...", "Ctrl+G", "Type a time such as 1:23.5"),
+    ("say", "Go", "&Say the position", "Ctrl+P", "Bar, beat, time, what is here and what comes next"),
 
     ("play", "Play", "&Play or stop from the playhead", "Space", "Hear the audio and the chart's marks from here"),
     ("excerpt", "Play", "Play a short &excerpt around the playhead", "Ctrl+Space", "One second before the playhead, four seconds in all"),
     ("tap", "Play", "&Tap a strum cue while playing", "F8", "Adds a cue where the music is now, less the tap latency"),
     ("tap_latency", "Play", "Tap &latency...", "Ctrl+F8", "How many milliseconds late your taps usually are"),
-
-    ("beat_r", "Go", "Next &beat", "Ctrl+Right", "Playhead one beat on"),
-    ("beat_l", "Go", "Previous beat", "Ctrl+Left", "Playhead one beat back"),
-    ("bar_r", "Go", "Next &bar", "Ctrl+Shift+Right", "Playhead one bar on"),
-    ("bar_l", "Go", "Previous bar", "Ctrl+Shift+Left", "Playhead one bar back"),
-    ("ten_r", "Go", "Forward 10 seconds", "Ctrl+PageDown", "Playhead 10 seconds on"),
-    ("ten_l", "Go", "Back 10 seconds", "Ctrl+PageUp", "Playhead 10 seconds back"),
-    ("item_r", "Go", "Next event", "Ctrl+Down", "Playhead to the next cue, chord or stretch edge"),
-    ("item_l", "Go", "Previous event", "Ctrl+Up", "Playhead to the previous one"),
-    ("start", "Go", "Song &start", "Ctrl+Home", "Playhead to 0:00"),
-    ("finish", "Go", "Song &end", "Ctrl+End", "Playhead to the end"),
-    ("goto", "Go", "&Go to time...", "Ctrl+G", "Type a time such as 1:23.5"),
-    ("say", "Go", "&Say the position", "Ctrl+P", "Bar, beat, time, what is here and what comes next"),
 
     ("audio_l10", "Audio", "Audio &earlier by 10 ms", "F3", "Move the audio against the chart"),
     ("audio_r10", "Audio", "Audio &later by 10 ms", "F4", "Move the audio against the chart"),
@@ -439,11 +522,18 @@ COMMANDS = [
     ("audio_zero", "Audio", "&Reset the audio offset", "Shift+F5", "Back to zero"),
     ("measure", "Audio", "&Measure the offset against the reference...", "F6", "Choose the recording the chart was made against"),
 
+    ("u1", "View", "Unit length: &whole note", "Ctrl+Shift+1", "Sets the unit for grid moves, snapping and quantize"),
+    ("u2", "View", "Unit length: &half note", "Ctrl+Shift+2", "Sets the unit for grid moves, snapping and quantize"),
+    ("u3", "View", "Unit length: &quarter note (a beat)", "Ctrl+Shift+3", "Sets the unit for grid moves, snapping and quantize"),
+    ("u4", "View", "Unit length: &eighth note", "Ctrl+Shift+4", "Sets the unit for grid moves, snapping and quantize"),
+    ("u5", "View", "Unit length: &sixteenth note", "Ctrl+Shift+5", "Sets the unit for grid moves, snapping and quantize"),
+    ("u6", "View", "Unit length: &32nd note", "Ctrl+Shift+6", "Sets the unit for grid moves, snapping and quantize"),
+    ("u7", "View", "Unit length: 6&4th note", "Ctrl+Shift+7", "Sets the unit for grid moves, snapping and quantize"),
+    ("snap", "View", "Snap to the grid (on or off)", "F9", "Applies to inserting; moves by grid lines always land on them"),
     ("t_beat", "View", "Hear &beat clicks", "Ctrl+1", "Check item: clicks on the beat"),
     ("t_strum", "View", "Hear &strums", "Ctrl+2", "Check item: a tone at each strum cue"),
     ("t_chord", "View", "Hear &chord changes", "Ctrl+3", "Check item: a low tone at each chord"),
     ("t_split", "View", "Audio in the &left ear, marks in the right", "Ctrl+4", "Check item"),
-    ("grid", "View", "Change the &grid (off, beat, half beat, quarter beat)", "F9", "Cycles; snapping applies to inserts, moves and quantize"),
 
     ("keys", "Help", "&Keys and commands", "F1", "List every command and its key"),
 ]

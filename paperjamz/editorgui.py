@@ -25,6 +25,29 @@ def _speaker():
         return None
 
 
+KEYNAMES = {"Left": wx.WXK_LEFT, "Right": wx.WXK_RIGHT, "Up": wx.WXK_UP, "Down": wx.WXK_DOWN, "PageUp": wx.WXK_PAGEUP,
+            "PageDown": wx.WXK_PAGEDOWN, "Home": wx.WXK_HOME, "End": wx.WXK_END, "Space": wx.WXK_SPACE, "Insert": wx.WXK_INSERT,
+            "Delete": wx.WXK_DELETE, "Enter": wx.WXK_RETURN}
+# keys with no modifier that the window handles itself (menu accelerators cannot be plain letters, digits, arrows or punctuation everywhere)
+PLAIN = ("Left", "Right", "PageUp", "PageDown", "Space", "-", "=")
+
+
+def parse_key(acc):
+    """'Ctrl+Shift+Left' -> (ctrl, alt, shift, wx key code)."""
+    parts = acc.split("+") if not acc.endswith("+") else acc[:-1].split("+") + ["+"]
+    mods = set(parts[:-1])
+    k = parts[-1]
+    if k in KEYNAMES:
+        code = KEYNAMES[k]
+    elif len(k) == 1:
+        code = ord(k.upper())
+    elif k.startswith("F") and k[1:].isdigit():
+        code = wx.WXK_F1 + int(k[1:]) - 1
+    else:
+        raise ValueError("cannot read the key %r" % acc)
+    return ("Ctrl" in mods, "Alt" in mods, "Shift" in mods, code)
+
+
 class SettingsDialog(wx.Dialog):
     """The few things a song needs before it can be edited."""
 
@@ -135,7 +158,11 @@ class EditorFrame(wx.Frame):
             if menu not in menus:
                 menus[menu] = wx.Menu()
             check = name in ("t_beat", "t_strum", "t_chord", "t_split")
-            item = menus[menu].Append(wx.ID_ANY, label + ("\t" + acc if acc else ""), hlp, wx.ITEM_CHECK if check else wx.ITEM_NORMAL)
+            if acc in PLAIN:
+                text = "%s (%s)" % (label, acc)                 # handled by the window's key hook, not a menu accelerator
+            else:
+                text = label + ("\t" + acc if acc else "")
+            item = menus[menu].Append(wx.ID_ANY, text, hlp, wx.ITEM_CHECK if check else wx.ITEM_NORMAL)
             if check:
                 item.Check(name in ("t_strum", "t_split"))
             self.ids[item.GetId()] = name
@@ -145,6 +172,20 @@ class EditorFrame(wx.Frame):
                 bar.Append(menus[m], "&" + m)
         self.SetMenuBar(bar)
         self.menubar = bar
+        self.keymap = {parse_key(acc): name for name, _m, _l, acc, _h in E.COMMANDS if acc in PLAIN}
+        self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
+
+    def key_command(self, code, ctrl=False, alt=False, shift=False):
+        """The command a plain key runs, or None."""
+        return self.keymap.get((ctrl, alt, shift, code))
+
+    def on_key(self, evt):
+        name = self.key_command(evt.GetKeyCode(), evt.ControlDown(), evt.AltDown(), evt.ShiftDown())
+        focus = wx.Window.FindFocus()
+        if name and focus is not getattr(self, "msg", None):          # in the Messages box the arrows read the text
+            self.cmd(name)
+            return
+        evt.Skip()
 
     def on_menu(self, evt):
         name = self.ids.get(evt.GetId())
@@ -350,37 +391,25 @@ class EditorFrame(wx.Frame):
             self.list.Focus(min(i, len(self.items) - 1))
         self.say("Deleted the %s at %s" % (E.KIND_NAMES[it.kind].lower(), self.ed.clock(it.t)))
 
-    def _nudge(self, dt):
-        it = self.current()
-        n = self.ed.move(it, dt=dt)
+    def _moved(self, n):
         self._edited(n, "%s %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
 
-    def cmd_nudge_l(self): self._nudge(-0.01)
-    def cmd_nudge_r(self): self._nudge(0.01)
-    def cmd_nudge_l100(self): self._nudge(-0.1)
-    def cmd_nudge_r100(self): self._nudge(0.1)
-
-    def _step(self, d):
-        it = self.current()
-        t = self.ed.grid_step(it.t, d)
-        if abs(t - it.t) <= E.TOL:
-            raise E.EditorError("no grid step that way")
-        n = self.ed.move(it, to=t)
-        self._edited(n, "%s %s, %s" % (E.KIND_NAMES[n.kind], self.ed.clock(n.t), self.ed.where(n.t)))
-
-    def cmd_move_l(self): self._step(-1)
-    def cmd_move_r(self): self._step(1)
+    def cmd_move_step_l(self): self._moved(self.ed.move_selected_step(self.current(), -1))
+    def cmd_move_step_r(self): self._moved(self.ed.move_selected_step(self.current(), 1))
+    def cmd_move_unit_l(self): self._moved(self.ed.move_selected_unit(self.current(), -1))
+    def cmd_move_unit_r(self): self._moved(self.ed.move_selected_unit(self.current(), 1))
+    def cmd_here(self): self._moved(self.ed.move_here(self.current()))
 
     def _ripple(self, dt):
         n = self.ed.ripple(dt)
-        self._edited(text="Moved %d event(s) from %s on by %+d ms" % (n, self.ed.clock(self.ed.pos), round(dt * 1000)))
+        self._edited(text="Moved %d event(s) from %s on by %+.3f ms" % (n, self.ed.clock(self.ed.pos), dt * 1000))
 
-    def cmd_ripple_l(self): self._ripple(-0.01)
-    def cmd_ripple_r(self): self._ripple(0.01)
+    def cmd_ripple_l(self): self._ripple(-self.ed.step_seconds())
+    def cmd_ripple_r(self): self._ripple(self.ed.step_seconds())
 
     def cmd_quantize(self):
         n = self.ed.quantize()
-        self._edited(text="Snapped %d strum cue(s) to the %s grid" % (n, self.ed.grid_name()))
+        self._edited(text="Snapped %d strum cue(s) to the %s grid" % (n, self.ed.unit_name()))
 
     def cmd_play_start(self):
         self.pending_play = self.ed.pos
@@ -462,8 +491,8 @@ class EditorFrame(wx.Frame):
             self.say("Taps are moved %d ms earlier" % round(self.tap_latency))
 
     # --- going
-    def _went(self):
-        self.say(self.ed.describe_position())
+    def _went(self, prefix=""):
+        self.say(prefix + self.ed.describe_position())
         for i, it in enumerate(self.items):
             if abs(it.t - self.ed.pos) <= E.TOL:
                 self.list.Select(i)
@@ -478,6 +507,37 @@ class EditorFrame(wx.Frame):
     def cmd_ten_l(self): self.ed.move_by(-10); self._went()
     def cmd_start(self): self.ed.goto(0); self._went()
     def cmd_finish(self): self.ed.goto(self.ed.end()); self._went()
+
+    def cmd_unit_r(self): self.ed.move_unit(1); self._went("%s: " % self.ed.unit_name())
+    def cmd_unit_l(self): self.ed.move_unit(-1); self._went("%s: " % self.ed.unit_name())
+
+    def cmd_step_r(self):
+        self.ed.move_step(1); self._went("+%.3f ms: " % (self.ed.step_seconds() * 1000))
+
+    def cmd_step_l(self):
+        self.ed.move_step(-1); self._went("-%.3f ms: " % (self.ed.step_seconds() * 1000))
+
+    def cmd_zoom_in(self):
+        ok = self.ed.zoom_in()
+        self.say(("Fine step: " if ok else "Finest step already, one tick of the song: ") + self.ed.step_text())
+
+    def cmd_zoom_out(self):
+        ok = self.ed.zoom_out()
+        self.say(("Fine step: " if ok else "Largest fine step already: ") + self.ed.step_text())
+
+    def _unit(self, i):
+        self.say("Unit length: %s (grid lines every %s)" % (self.ed.set_unit(i), "%g beat%s" % (E.UNITS[i][1], "" if E.UNITS[i][1] == 1 else "s")))
+
+    def cmd_u1(self): self._unit(0)
+    def cmd_u2(self): self._unit(1)
+    def cmd_u3(self): self._unit(2)
+    def cmd_u4(self): self._unit(3)
+    def cmd_u5(self): self._unit(4)
+    def cmd_u6(self): self._unit(5)
+    def cmd_u7(self): self._unit(6)
+
+    def cmd_snap(self):
+        self.say("Snapping %s (unit length %s)" % ("on" if self.ed.toggle_snap() else "off", self.ed.unit_name()))
 
     def _item(self, d):
         if self.ed.next_item(d) is None:
@@ -529,9 +589,6 @@ class EditorFrame(wx.Frame):
             off, text = builder.measure_offset(ref, self.ed.session)
         self.ed.set_audio_offset(off)
         self.say("Audio offset set to %+.3f s.\n%s\nPlay an excerpt (Ctrl+Space) to check it by ear." % (off, text))
-
-    def cmd_grid(self):
-        self.say("Grid: %s" % self.ed.cycle_grid())
 
     def cmd_keys(self):
         self.msg.SetValue(E.keys_help())
