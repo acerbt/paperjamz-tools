@@ -1,0 +1,4 @@
+# Everything for the GUI, rendering and tests. The core library has no dependencies.
+numpy
+wxPython
+pytest
