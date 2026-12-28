@@ -89,6 +89,14 @@ def cmd_play_gui(a):
     playgui.main(a.data or "")
 
 
+def cmd_build_gui(a):
+    try:
+        from . import buildgui
+    except ImportError as e:
+        raise SystemExit("the builder window needs numpy and wxPython (pip install numpy wxPython): %s" % e)
+    buildgui.main(a.audio or "", a.midi or "")
+
+
 def _read_beats(path):
     out = []
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -149,6 +157,8 @@ def _make_score(a):
         sc = compose.score_from_bpm(a.bpm, 0, a.role, key=a.key if a.key != "auto" else "none")
     else:
         raise compose.ComposeError("give --midi, --chart, --beats or --bpm")
+    if a.offset and not a.midi:                      # the MIDI reader applies --offset itself; the other sources did not
+        compose.apply_offset(sc, a.offset)
     return sc
 
 
@@ -524,6 +534,8 @@ def main(argv=None):
     p.set_defaults(fn=cmd_play)
     p = sub.add_parser("play-gui", help="window for trying the guitar engine with the computer keyboard or MIDI")
     p.add_argument("--data", help="the Paper Jamz folder to load at start"); p.set_defaults(fn=cmd_play_gui)
+    p = sub.add_parser("build-gui", help="window for building songs: hear the chart's timing against the audio, line the audio up, build the .pjs")
+    p.add_argument("--audio", help="audio file to start with"); p.add_argument("--midi", help="MIDI file to start with"); p.set_defaults(fn=cmd_build_gui)
     p = sub.add_parser("appfix", help="make the original app's registration page usable with a screen reader (reversible)")
     p.add_argument("--install", help="the Paper Jamz Pro install folder (the one that contains html)")
     p.add_argument("--gender", choices=["m", "f"]); p.add_argument("--country", help="two letters, e.g. US")

@@ -196,3 +196,24 @@ It prints how much later (+) or earlier (-) the music is in the new file, how su
 - `--offset S` moves the chords and cues instead and leaves the audio alone.
 
 It reads the first 45 s by default and checks the last 30 s: if the two recordings drift apart (different speed, or an edit), it says so, and no single offset will fit. Two different mixes can differ by more than a shift, so listen to the start before trusting it. Not tested on real songs, only on synthetic signals and a generated 24-bit 96 kHz FLAC.
+
+
+## The builder window
+
+    python -m paperjamz build-gui [--audio FILE] [--midi FILE]
+
+The same builder with no switches to remember (needs numpy and wxPython). Pages: **Song** (instrument, where the music comes from, tempo, key, title, artist), **Chords and cues**, **Audio** (audio file, optional guitar-only stems, a reference recording), **Preview and align**, **Build**. What it reports appears in the box at the bottom.
+
+**Preview and align** is for hearing whether the chart and the audio agree before building:
+
+- *Drums:* beat clicks on every quarter note of the tempo map, the first beat of each bar higher.
+- *Guitar:* a plucked tone at each strum cue, and a low tone at chord changes; or the real guitar sound if you give a guitar `.pji`.
+- *Split ears* puts the audio in the left ear and the chart's marks in the right, which makes a small gap easy to hear.
+- *Audio offset* moves the audio against the chart (positive puts silence in front, negative cuts from the start). Buttons nudge it by 1 s, 100 ms or 10 ms either way. *Measure audio offset against the reference* sets it automatically from a recording the chart was made against (see `align`); play a preview afterwards, it is a measurement, not a guarantee.
+- *Start at* and *Play for* let you check any stretch, such as the middle of the song, without rendering all of it. *Save preview as WAV* keeps what you heard.
+
+*Build the song* runs `compose make` with the same settings, so the window and the command line cannot disagree; *Read the song* shows the report without writing, and *Save an edit file* writes the editable chords and cues. For drum songs the audio offset is what lines the grid up, because a constant tempo starts at time 0.
+
+Limits: the preview is the chart's timing, not the device. Not tried on the guitar, and the window is tested only headless here.
+
+Also fixed in this change: `--offset` was ignored for chord charts, beat files and constant tempo (it only worked with MIDI); it now moves chords and cues for those too.
