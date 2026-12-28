@@ -330,6 +330,22 @@ def cmd_catalog(a):
     try:
         with open(a.file, encoding="utf-8", errors="replace") as f:
             sl = catalog.songs(catalog.parse(f.read()))
+        if a.diff:
+            with open(a.diff, encoding="utf-8", errors="replace") as f:
+                other = catalog.songs(catalog.parse(f.read()))
+            d = catalog.diff(sl, other)
+            print("%s: %d songs   %s: %d songs" % (a.file, len(sl), a.diff, len(other)))
+            print("in the second only: %d   in the first only: %d   changed: %d" % (len(d["added"]), len(d["removed"]), len(d["changed"])))
+            for label, rows in (("only in the second", d["added"]), ("only in the first", d["removed"])):
+                for s in rows[:20]:
+                    print("  %s: %s - %s" % (label, s.get("artist"), s.get("title")))
+                if len(rows) > 20:
+                    print("  ... and %d more %s" % (len(rows) - 20, label))
+            for o_, n_, fields in d["changed"][:20]:
+                print("  changed (%s): %s - %s" % (", ".join(fields), o_.get("artist"), o_.get("title")))
+            if len(d["changed"]) > 20:
+                print("  ... and %d more changed" % (len(d["changed"]) - 20))
+            return 0
         info = catalog.summary(sl)
         print("%(songs)d songs, %(with_data_link)d with a data link, %(with_lyrics)d with a lyrics link, languages %(languages)s" % info)
         ls = catalog.links(sl)
@@ -460,6 +476,7 @@ def main(argv=None):
     p.add_argument("file"); p.add_argument("--check", action="store_true", help="test each link with a HEAD request")
     p.add_argument("--save", metavar="FOLDER", help="save the links that answer 200 into FOLDER (outside the repo)")
     p.add_argument("--rate", type=float, default=4.0)
+    p.add_argument("--diff", metavar="OTHER", help="compare with a second saved catalog (songs added, removed or changed) instead of listing")
     p.add_argument("--index", metavar="FILE.csv", help="write a plain spreadsheet of the whole catalog (no downloads)")
     p.add_argument("--force", action="store_true", help="with --check: keep testing even if the first few links do not answer")
     p.add_argument("--quiet", action="store_true", help="do not print every song"); p.set_defaults(fn=cmd_catalog)

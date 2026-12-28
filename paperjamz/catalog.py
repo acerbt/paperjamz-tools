@@ -133,3 +133,19 @@ def save_all(link_list, folder, download, report=print):
         except Exception as e:
             report("failed %s (%s)" % (name, e))
     return saved
+
+
+DIFF_FIELDS = ("title", "artist", "data_link", "lyrics_link", "works_guitar", "works_drums", "works_mic", "lang", "modified")
+
+
+def diff(old, new):
+    """Compare two song lists by song id.  -> dict(added=[song], removed=[song], changed=[(old, new, [field names])])."""
+    o = {s.get("id"): s for s in old}
+    n = {s.get("id"): s for s in new}
+    changed = []
+    for i in sorted(o.keys() & n.keys(), key=str):
+        fields = [f for f in DIFF_FIELDS if unwrap(str(o[i].get(f) or "")) != unwrap(str(n[i].get(f) or ""))]
+        if fields:
+            changed.append((o[i], n[i], fields))
+    return dict(added=[n[i] for i in sorted(n.keys() - o.keys(), key=str)],
+                removed=[o[i] for i in sorted(o.keys() - n.keys(), key=str)], changed=changed)

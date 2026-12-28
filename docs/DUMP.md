@@ -81,3 +81,6 @@ skipped; requests are spaced out and retried with waits (`--tries`, default 5, b
 and each verdict is saved in the output folder as it arrives (`cdx_cache_<lang>.json`, `captures_<lang>.json`), so a stopped or interrupted run
 can simply be run again: it skips what is settled and asks again only for years that failed (`--refresh` ignores the saved answers). `--keep-all` saves every distinct good capture, which shows how the catalog
 changed. Then run `catalog` on the saved file. Tested only against a local fake archive; not run against the real one.
+
+To compare two saved catalogs (for example two captures from the same year): `python -m paperjamz.cli catalog first.txt --diff second.txt`
+lists songs only in one of them and songs whose title, links, instrument flags or language differ, matched by song id.

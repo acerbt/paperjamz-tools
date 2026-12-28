@@ -75,3 +75,12 @@ def test_pilot_stops_when_nothing_answers_and_force_overrides():
 def test_index_rows_header_and_unwrapped_links():
     rows = c.index_rows([dict(SONG, data_link="https://web.archive.org/web/2014/http://cdn.paperjamzpro.com/songs/x.zip")])
     assert rows[0][0] == "id" and rows[1][8] == "http://cdn.paperjamzpro.com/songs/x.zip"
+
+
+def test_diff_added_removed_changed_ignoring_wayback_wrapping():
+    a = [dict(SONG, id="1"), dict(SONG, id="2", title="Old"), dict(SONG, id="3")]
+    b = [dict(SONG, id="1", data_link="https://web.archive.org/web/2014/" + SONG["data_link"]), dict(SONG, id="2", title="New"),
+         dict(SONG, id="4")]
+    d = c.diff(a, b)
+    assert [s["id"] for s in d["added"]] == ["4"] and [s["id"] for s in d["removed"]] == ["3"]
+    assert [(o["id"], f) for o, n, f in d["changed"]] == [("2", ["title"])]       # id 1 differs only by the archive's wrapping
