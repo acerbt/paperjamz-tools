@@ -211,6 +211,10 @@ No decoded bytes yet. The next experiments that can still move things, none of w
 
 ## Round 4: the key is a small table indexed by a few address bits (scripts `tools/fw/t6` to `t13`) **[measured unless marked]**
 
+> **CORRECTION (Round 5, below): items 3 and 4 of this round are retracted.** The "recovered relative key table" and the
+> "repeated pad word" were artifacts of how the key differences were selected. Items 1 and 2 (the key uses a small set of index
+> bits; no mixing within a class) were re-checked and stand, with one fix: the key also depends on absolute word-address bit 14.
+
 **This replaces the Round 3 conclusions that the word is "mixed as a unit" and that Feistel or ARX models are the next step.**
 Those conclusions came from comparing two *versions* of code, where the plaintext differs everywhere, so full avalanche there says
 nothing about the cipher. Inside one image, the data say the opposite.
@@ -252,3 +256,32 @@ nothing about the cipher. Inside one image, the data say the opposite.
 * **Next experiment (offline):** decode the *boot area and bank 1/2/3 code* with the table for both C candidates, then check for a vector table or
   a recognisable instruction mix; if the plaintext is compressed, test the decoded stream against LZ-family headers and entropy by region.
   Also extend the recovery to the 19 missing classes by pairing against classes that share a repeated non-pad word.
+
+## Round 5: validation of the key table, which failed **[measured]** (scripts `tools/fw/keytable.py`, `t14_validate.py`, `t15_distinct_support.py`)
+
+* **The Round 4 key table is not real.** It was built by taking, for each class pair, the most frequent XOR between stored words. Every
+  pair of repeated words contributes the same count (2 x 2 = 4, 2 x 4 = 8, and so on), so the "mode" was effectively an arbitrary tie, and the
+  "pad word occurs 265 times" count was circular (each class's key was chosen so that one of its repeated words became that word).
+  The tests that should have caught it: applied to positions that were not used for fitting (5,049 words with matching lanes 0/16,
+  38,190 decoded words in all), **0 decode to the supposed pad word** (and the Hamming distance distribution is the binomial one).
+* **Why distinct-pair support also fails (`t15`).** 5,454 of 8,128 class pairs have two distinct word pairs with the same XOR, against 173 expected by chance.
+  That is not evidence of a key difference: if two classes both contain word pairs with the same internal difference (the same single-bit
+  differences recur in 76 classes, e.g. 0x08000000), then (va, vb) and (va ^ d, vb ^ d) give the same XOR for *any* va and vb.
+  The structure in the plaintext data creates the agreement. Cross-class key differences are **not identifiable** from these repeats. They would need
+  plaintext that is the same in two classes, and the data only repeat at lags that stay inside a class.
+* **A correction to earlier claims about banks.** The scrambled tails fall into two families that never agree with each other (0.000
+  equal words) and agree inside a family (0.98 to 1.00): family A = the images at 0x10000 and 0x30000 (flash banks 1 and 3, guitar `.pjf` bank 3),
+  family B = the boot image, the bank at 0x20000, and the guitar and drum app images (`.pjf` banks 4 and 5). In family A the bank's content is
+  different at 0x10000 and 0x30000 and only the tail agrees. So the stored words depend on **absolute word-address bit 14** (byte bit 16),
+  and not on bit 15 (0x10000 against 0x30000, and the boot image against 0x20000). The earlier statements that the transform
+  "depends only on the offset inside the image and is the same for every bank" are wrong for bit 14. Pooling the two families by offset (as `t14` did) mixes two different
+  keys, which is another reason the pooled results are not usable.
+* Across the two families at the same offset the XOR of stored words is 0 in lanes 0 and 16 and random in the other 30 lanes (9,105 distinct values in 9,155
+  positions), with no per-class pattern. So bit 14 leaves the period-8 lanes alone and changes everything else without a visible structure, if the tail plaintext is the same.
+* **Status:** no decoded firmware exists. What stands: (1) stored lanes 0 and 16 are plain XOR a period-8 key (the same in both families); (2) the other 30 lanes are keyed by word-address
+  bits {0,1,2,3,7,8,13,14} (256 classes) and are XOR-like inside a class (Hamming-close plaintext stays close); (3) the class keys themselves are **unknown**, and
+  the existing images cannot give them without a plaintext crib. Plain bits 0 and 16 of every word can be decoded up to one unknown constant each,
+  and nothing else.
+* **What would actually validate or produce a key:** an image whose plaintext in some class is known. Candidates: a firmware update that changes one known thing,
+  the unit's own boot sequence observed over USB if the boot area is ever exposed, or any plain copy of the first 744 bytes shared by all three products.
+  Known-plaintext attack on the class keys then needs only one known word per class and bank-parity family (256 words).
