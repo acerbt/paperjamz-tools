@@ -38,7 +38,7 @@ showed a blank window and was dropped). Send me the build or run errors.
 | `transport.controlIn(request, value, length)` | DFU class request, device to host (0xA1, wIndex 0) |
 | `transport.controlOut(request, value)` | DFU class request, host to device, no data. The host **refuses 1 (DNLOAD)** as well; the page code also refuses it |
 | `usb.download` | DFU DNLOAD, **refused unless the program was started with `--allow-write`**; then only for the guitar and only blocks 0x50..0x7FF (data) or 0x50..0x800 (the empty closing block). Boot, the unit's ID, the firmware banks and the information block, everything below 0x50000, can never be written through the host |
-| `fs.root`, `fs.append` | the library folder's path; add bytes to a new file under `Backups/` (never overwrites). More file calls come with the library |
+| `fs.root`, `fs.append` | the library folder's path; add bytes to a new file under `Backups/` or `Extracted/` (never overwrites). More file calls come with the library |
 | `ffmpeg.decode(path)` | run `ffmpeg -i path -ac 1 -ar 18750 -f s16le -` and stream the samples |
 | `driver.status()`, `driver.install()` | check for the WinUSB driver; install it from the user's own installer (needs admin once) |
 
@@ -96,3 +96,12 @@ unit.** The tests drive it against a simulated unit that behaves like NOR flash 
   it was given; the leftover data seen after every song in the real backup suggests exactly that.
 * First real test, when you say go: write song slot 2 or 3 with its own bytes from the backup (the plan says "no change"),
   then a different song.
+
+## Getting songs and the instrument out of a backup
+
+`core/extract.js` lists what a whole-flash backup holds and the page saves each song (`.pjs`) and the instrument (`.pji`) into
+`Extracted/` in the library, named from the titles inside the files (songs: title and artist; instruments: title; unsafe
+characters dropped, equal names numbered). Songs without a recorded size are cut at the end of their last audio stream, rounded
+up to 4 bytes. A slot covered by an earlier long song, or an empty one, is listed with the reason and not saved. The files are
+copies of what is on the user's unit (stock instrument and songs are WowWee's content): they stay in the user's library and
+never go in the repository. Checked on a real backup: the stock instrument "Superchunk" and all three songs come out.

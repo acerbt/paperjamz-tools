@@ -15,7 +15,7 @@ function el() {
     append(c) { this.children.push(c); },
   };
 }
-const ids = ["find", "check", "info", "backup", "where", "result", "write-status", "file", "target", "bkfile", "plan", "phrase", "write", "restore"];
+const ids = ["find", "check", "info", "backup", "where", "result", "write-status", "file", "target", "bkfile", "plan", "phrase", "write", "restore", "exfile", "extract"];
 const els = Object.fromEntries(ids.map((i) => [i, el()]));
 globalThis.document = { getElementById: (i) => els[i], createElement: () => ({ textContent: "" }) };
 const unit = new FakeUnit({ state: 0, image: makeFlash() });
@@ -77,4 +77,16 @@ test("a file for the wrong kind of slot is explained, not written", async () => 
   assert.match(lines(), /Not possible: This is a song file; it cannot go in the instrument/);
   assert.equal(els.write.disabled, true);
   assert.equal(downloads(), n);
+});
+
+test("the songs and instrument in the session's backup are saved as files in the Extracted folder", async () => {
+  await els.extract.click();
+  const out = lines();
+  assert.match(out, /The instrument: saved "Old Instrument" as Old Instrument\.pji/);
+  assert.match(out, /Song slot 2: saved "Old Two" by Test Artist as Old Two - Test Artist\.pjs/);
+  assert.match(out, /4 files saved in the Extracted folder/);
+  const files = globalThis.__pjSimulatedHost.files;
+  assert.ok(files.has("Extracted/Old Instrument.pji"));
+  await els.extract.click();
+  assert.match(lines(), /already in the Extracted folder, so it was left alone/);
 });

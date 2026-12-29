@@ -23,6 +23,14 @@
       <p><button id="backup" type="button" aria-describedby="backup-note">Back up everything on the instrument</button>
         <span id="backup-note">Reads all of the unit's memory twice and saves it only if both reads match. Nothing is written to the unit. It takes a few minutes. The backup contains the unit's own identification, so keep it to yourself.</span></p>
     </section>
+    <section aria-labelledby="extract-h">
+      <h2 id="extract-h">Get songs and the instrument out of a backup</h2>
+      <p><label for="exfile">Saved backup file (optional)</label>
+        <input id="exfile" type="file" accept=".bin" aria-describedby="exfile-note">
+        <span id="exfile-note">Leave empty to use the backup made in this session.</span></p>
+      <p><button id="extract" type="button" aria-describedby="extract-note">Save what is in the backup as files</button>
+        <span id="extract-note">Writes a .pjs file for each song and a .pji file for the instrument into the Extracted folder of your library, named from the titles inside them. Nothing is sent to the unit.</span></p>
+    </section>
     <section aria-labelledby="write-h">
       <h2 id="write-h">Put a song or instrument on the instrument</h2>
       <p id="write-status"></p>

@@ -6,7 +6,7 @@ const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s 
 const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
-const SAFE_PATH = /^Backups\/[A-Za-z0-9 ._-]+$/;
+const SAFE_PATH = /^(Backups|Extracted)\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
@@ -53,7 +53,7 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
     "fs.root": async () => ({ path: "(simulated library folder)" }),
     "fs.append": async ({ path, b64, truncate }) => {
       if (!SAFE_PATH.test(path) || path.includes("..")) throw new Refused(`path ${path} is not allowed`);
-      if (truncate && files.has(path)) throw new Refused("file exists; backups are never overwritten");
+      if (truncate && files.has(path)) throw new Refused("file exists; existing files are never overwritten");
       const chunk = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const old = truncate ? new Uint8Array(0) : files.get(path) ?? new Uint8Array(0);
       const merged = new Uint8Array(old.length + chunk.length);

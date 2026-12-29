@@ -4,7 +4,7 @@ namespace PaperJamz.Host;
 
 /// <summary>
 /// The library folder, "Paper Jamz" in Documents like the original program, and the only place the page may write.
-/// For now the page may only add files under Backups, and never overwrite one.
+/// For now the page may only add files under Backups and Extracted, and never overwrite one.
 /// </summary>
 public static class Library
 {
@@ -29,7 +29,7 @@ public static class Library
         string full = Path.GetFullPath(Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar)));
         string root = Path.GetFullPath(Root) + Path.DirectorySeparatorChar;
         if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new RefusedException($"path {relative} is not allowed");
-        if (truncate && File.Exists(full)) throw new RefusedException("file exists; backups are never overwritten");
+        if (truncate && File.Exists(full)) throw new RefusedException("file exists; existing files are never overwritten");
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         using var f = new FileStream(full, truncate ? FileMode.CreateNew : FileMode.Append, FileAccess.Write);
         f.Write(data, 0, data.Length);

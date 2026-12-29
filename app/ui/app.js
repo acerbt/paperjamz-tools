@@ -5,7 +5,7 @@ import { parseInfo, describeInfo } from "../core/info.js";
 import { backupFlash, sha256Hex } from "../core/backup.js";
 import { libraryRoot, saveFile, saveText } from "../core/files.js";
 import { planWrite, describePlan, planRestore, executeWrite, DfuWriter, WriteRefused, CONFIRM } from "../core/writer.js";
-import { GUITAR } from "../core/layout.js";
+import { listContents } from "../core/extract.js";
 
 const host = createHost();
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@ function say(text, { clear = false } = {}) {
 }
 
 function busy(on) {
-  for (const id of ["find", "check", "info", "backup", "plan"]) $(id).disabled = on;
+  for (const id of ["find", "check", "info", "backup", "plan", "extract"]) $(id).disabled = on;
   if (on) { $("write").disabled = true; $("restore").disabled = true; } else syncWriteButtons();
 }
 
@@ -130,8 +130,8 @@ function syncWriteButtons() {
 }
 $("phrase").addEventListener("input", syncWriteButtons);
 
-async function chosenBackup() {
-  const f = $("bkfile").files?.[0];
+async function chosenBackup(inputId = "bkfile") {
+  const f = $(inputId).files?.[0];
   if (f) {
     const data = new Uint8Array(await f.arrayBuffer());
     return { data, sha256: await sha256Hex(data), from: `from the file you chose` };
@@ -214,6 +214,30 @@ async function restore() {
   syncWriteButtons();
 }
 
+async function extract() {
+  const bk = await chosenBackup("exfile");
+  if (!bk) { say("There is no backup to read. Back up the instrument first, or choose a saved backup file."); return; }
+  let items;
+  try { items = listContents(bk.data); } catch (e) { say(`Not possible: ${e.message}`); return; }
+  say(`Backup ${bk.from}: ${bk.data.length} bytes, SHA-256 ${bk.sha256}.`);
+  let saved = 0;
+  for (const it of items) {
+    if (it.skipped) { say(`${cap(it.label)}: nothing saved. ${it.skipped}`); continue; }
+    const what = it.kind === "song" ? `"${it.title}"${it.artist ? " by " + it.artist : ""}` : `"${it.title}"`;
+    try {
+      await saveFile(host, `Extracted/${it.name}`, it.bytes);
+      saved++;
+      say(`${cap(it.label)}: saved ${what} as ${it.name} (${it.bytes.length} bytes).${it.note ? " " + it.note : ""}`);
+    } catch (e) {
+      if (/exists/.test(e.message)) say(`${cap(it.label)}: ${it.name} is already in the Extracted folder, so it was left alone.`);
+      else throw e;
+    }
+  }
+  say(`${saved} file${saved === 1 ? "" : "s"} saved in the Extracted folder of ${await libraryRoot(host)}. These are copies of what is on your unit: keep them in your own library.`);
+}
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+$("extract").addEventListener("click", () => run(extract));
 $("plan").addEventListener("click", () => run(plan));
 $("write").addEventListener("click", () => run(write));
 $("restore").addEventListener("click", () => run(restore));
