@@ -39,6 +39,6 @@ var window = new PhotinoWindow()
         var w = (PhotinoWindow)sender!;
         w.SendWebMessage(router.Handle(message));
     })
-    .Load("app://localhost/ui/index.html");
+    .Load(new Uri("app://localhost/ui/index.html"));
 
 window.WaitForClose();
