@@ -47,3 +47,26 @@ No signature check was seen in this path; the DSA signature belongs to the appli
    read-back verification, and a restore plan from the backup.
 3. Firmware source: the update feed XML and the zip it points to, or a `.pjf` the user supplies. Section CRCs are verified in
    both cases.
+
+## What the third backup shows about the scrambling (2026-12-29; analysis only, nothing solved)
+
+The user's guess: the transform is something cheap, since the unit is ready in under a second. Measurements on the firmware
+banks (0x10000, 0x20000, 0x30000) and the boot area (0 to 0x8000) of a full backup; **[measured]** unless marked.
+
+* Only **bit 0 and bit 16 of each 32-bit word** have a visible, position-dependent bias, and it repeats with a **period of 8 words**.
+  Every other bit is balanced at every position. A strong cipher would leak nothing, so this looks like a cheap per-position
+  transform (an addition or XOR with a position-dependent value) applied to data whose least significant bits are skewed.
+* **Banks 1 (0x10000) and 3 (0x30000) are word-for-word identical from bank offset 0x70E4 to the end (9152 words)** and different
+  before it. **The boot area and bank 2 are identical from 0x70E4 to 0x7FFF** and mostly different before it (12% of words equal).
+  The same start offset in both pairs, and the banks being identical at the same offset in different banks, means the
+  transform depends on the offset inside the image, not on the absolute address or the bank. **[measured]**
+* In the identical region, the stored words of bits 0 and 16 are exactly periodic (period 8 words, linear complexity 6 and 7),
+  while the other 30 bits have no short linear recurrence (linear complexity about half the length, full GF(2) rank), no
+  constant difference at any lag up to 200 words, and are not an LCG. So it is not a plain LFSR or LCG. Repeated word values in that
+  region fall at lags of 512, 1024, 2048 and 4096 words and, at lag 1024, only between page 8 and 9, 10 and 11, 12 and 13, 14 and 15
+  of the bank: the key (or the data) is shared across page pairs. **[measured; what it means is not known]**
+* Not scrambled: the `PJPI` tag at 0x8000 and the information area at 0xC000.
+* Not yet known: the processor, so there is no known plaintext. The most useful single fact would be the chip's part number (it
+  fixes the instruction set and the vector table that would give known plaintext), or a dump of the same firmware in the clear.
+* Ideas not yet tried: whether the key is shared between the guitar, drum and microphone images (the three `.pjf` files
+  would show it); testing additive against XOR keys using the 16-bit halves; matching code structure once an instruction set is guessed.
