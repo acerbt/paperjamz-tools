@@ -1,22 +1,23 @@
-"""D(i) = stored_bankX(i) XOR stored_bankY(i) where both banks hold the SAME plaintext (lanes 0/16 of D are 0 at every word: proof).
-Under stored = plain XOR K, D(i) = K_X(i) XOR K_Y(i) exactly: a plaintext-free view of the key.  Structure tests on D."""
-import numpy as np, collections, sys
+"""Bank 4 vs bank 5 (same plaintext, different keys): is stored = plain XOR K[bank][class] enough?
+If it were, D = bank4^bank5 would be identical across products wherever the plaintext is shared. Tests that, plus near-duplicate carry-over."""
+import numpy as np, collections, itertools
 from fwload import load_images
-I = load_images(); u = lambda k: np.frombuffer(I[k][:0x10000], "<u4")
-pairs = {"pjf_g 4->5": ("pjf_g_b4", "pjf_g_b5"), "pjf_d 4->5": ("pjf_d_b4", "pjf_d_b5"), "old flash 0x20000->0x30000": ("flash_b2", "flash_b3")}
-Ds = {}
-for nm, (a, b) in pairs.items():
-    A, B = u(a), u(b); n = 16380
-    D = (A[:n] ^ B[:n]).astype(np.uint64); Ds[nm] = D
-    print("%-28s lanes0/16 of D all zero: %s | distinct D %d of %d | zero D words %d" % (nm, bool(((D & np.uint64(0x10001)) == 0).all()), len(set(D.tolist())), n, int((D == 0).sum())))
-# are the D streams of different pairs related?
-names = list(Ds)
-for i in range(len(names)):
-    for j in range(i + 1, len(names)):
-        x = Ds[names[i]] ^ Ds[names[j]]; print("D[%s] ^ D[%s]: zero words %d of %d, popcount mean %.2f" % (names[i], names[j], int((x == 0).sum()), len(x), np.mean([bin(int(v)).count("1") for v in x[:4000]])))
-D = Ds["pjf_g 4->5"]
-print("\nfor D of pjf_g 4->5: for each single index-bit flip b, share of i with D(i)==D(i^2^b), and mean popcount of D(i)^D(i^2^b)")
-for b in range(14):
-    i = np.arange(16380); j = i ^ (1 << b); ok = j < 16380
-    x = D[i[ok]] ^ D[j[ok]]
-    print(" bit %2d: equal %.4f  popcount mean %.2f   share popcount<=4: %.4f" % (b, (x == 0).mean(), np.mean([bin(int(v)).count("1") for v in x[:3000]]), np.mean([bin(int(v)).count("1") <= 4 for v in x[:3000]])))
+I = load_images(); u = lambda k: np.frombuffer(I[k][:0x10000], "<u4").astype(np.uint64)
+n = 16380; G4, G5, D4, D5 = [u(k)[:n] for k in ("pjf_g_b4", "pjf_g_b5", "pjf_d_b4", "pjf_d_b5")]
+Dg, Dd = G4 ^ G5, D4 ^ D5
+print("lanes 0/16 of guitar bank4^bank5 nonzero at:", int(((Dg & np.uint64(0x10001)) != 0).sum()), "words")
+print("positions guitar==drum in bank4/bank5:", int((G4 == D4).sum()), int((G5 == D5).sum()), "both:", int(((G4 == D4) & (G5 == D5)).sum()))
+for lo, hi, lab in ((0, 200, "first 200"), (200, 1024, "200..1024"), (7225, n, "tail")):
+    m = np.zeros(n, bool); m[lo:hi] = True; d = m & (G4 != D4)
+    print(lab, "plaintext differs at", int(d.sum()), "| D_g==D_d at", int((Dg == Dd)[d].sum()))
+KB = (0, 1, 2, 3, 7, 8, 13); kap = lambda i: sum(((i >> b) & 1) << k for k, b in enumerate(KB))
+cls = collections.defaultdict(list)
+for i in range(7225, n): cls[kap(i)].append(i)
+res = collections.Counter()
+for v in cls.values():
+    for i, j in itertools.combinations(v, 2):
+        c = bin(int(G4[i] ^ G4[j])).count("1")
+        if 0 < c <= 5:
+            res["near in bank4"] += 1
+            res["bank5 also near" if bin(int(G5[i] ^ G5[j])).count("1") <= 5 else "bank5 far"] += 1
+print(dict(res))
