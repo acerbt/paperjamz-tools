@@ -328,3 +328,36 @@ as in the tail.
 * **Indirect cribs:** the `.pjf` container fields (the constant 0x2144DF1C, section size, device code, version and build strings, start offset) are metadata outside the scrambled payload,
   so they are not plaintext of the image. The updater and the Mac plug-in write the payload unchanged. I have not found known bytes inside any of the available artifacts. I did not
   search for public firmware of related products (the chip family is unknown).
+
+## Round 7: package to flash to processor (script `tools/fw/t18_pjf_vs_flash.py`)
+
+Scope: guitar `pjsg.pjf` v1.01 (banks 4 and 5, built 2011-05-17) and v1.02 (banks 3, 4 and 5, built 2011-07-08) against the three
+identical 8 MiB backups. The updater and driver are treated as given: they pass the payload through, so the transform is
+manufacturing-side or instrument-side. Nothing was written to any device.
+
+**Measured**
+* A bank's `start` field is its flash address: bank 3, 4, 5 = 0x10000, 0x20000, 0x30000.
+* Bank placement is confirmed by the data. A pjf bank matches the flash slot with its `start` address at 57% of its words and its
+  other slot at 0% (bank 4 only with 0x20000; bank 5 with 0x30000 and, through the shared tail, 0x10000).
+* The unit holds neither 1.01 nor 1.02 (code words 1024 to 5125 match 0.7%), so there is no exact package-to-flash match. But at
+  the 9,332 words per bank that v1.01 and v1.02 share, the flash holds the same stored word (92.3%; 9,493 to 9,565 distinct values, so
+  not a few repeated constants). The stored form in the package and in the unit's flash are the same representation.
+* The CRC-32 in the last 4 bytes of each bank is valid over the stored bytes, in every pjf bank and every flash bank.
+* The tail key depends on flash address bit 16 (0x10000 and 0x30000 vs 0x20000 and 0x0), not on bank number or on the package. The v1.02
+  bank 3 and bank 5 tails agree with each other and with the flash 0x10000 tail; bank 4 agrees only with 0x20000.
+* The boot region 0..0x7FFF is scrambled the same way (same lane-0/16 period-8 pattern) and agrees with the 0x20000 slot at 965 of 8,192 words, with 0x10000 and 0x30000 at 0.
+  So the key ignores address bit 17 and uses bit 16.
+* The transform is stateless across words: after the first changed word (66), 10,039 of the 16,314 later words are unchanged between v1.01 and v1.02. No chaining or running state.
+* 0..0x7FFF is the only unscrambled-looking region: nothing. 0x8000 holds a small plain record (`PJPI`, 0x100, 0x4000 at 0x8000, and one word at 0x8100), then blank
+  to 0xBFFF; 0x9000 to 0xBFFF and 0xD000 to 0xFFFF are blank. No CRC-32 of the boot region was found at 0x7FFC. All 192 KiB of banks and 32 KiB of boot have
+  entropy 7.93 to 7.96 bits per byte; there is no readable island that could hold a decoder.
+
+**Hypotheses, kept separate**
+* H1, manufacturing-time encoding (packages built from pre-keyed images): *required* by the data, since the package already holds the stored form and its CRC is over it.
+  It cannot by itself explain why the key follows the destination address, so the encoder knows the address.
+* H2, a bootloader or mask ROM decodes before or while executing: supported by nothing and excluded by nothing. A decoder in flash would have to
+  be scrambled with the same key, which would need an earlier stage; so a decoder here would sit in internal ROM, which these images cannot show.
+* H3, hardware decoding on the instruction path (keyed by address lines): consistent with a stateless, address-keyed, word-local transform that ignores
+  address bits 4, 5, 6, 9, 10, 11, 12 and 15 and 17. A software decoder with a table could look the same.
+* **Direct write unchanged by the DFU bootloader is not proven.** The evidence is indirect (same stored form, CRC over it). Proof needs a read-back after a real update from a known package. That needs your explicit go and is not requested here.
+* What would separate H2 from H3 without plaintext: the instruction-fetch path cannot be seen from flash dumps. It would need the chip identity (internal ROM or flash-controller features) or a timing observation.
