@@ -70,3 +70,20 @@ banks (0x10000, 0x20000, 0x30000) and the boot area (0 to 0x8000) of a full back
   fixes the instruction set and the vector table that would give known plaintext), or a dump of the same firmware in the clear.
 * Ideas not yet tried: whether the key is shared between the guitar, drum and microphone images (the three `.pjf` files
   would show it); testing additive against XOR keys using the 16-bit halves; matching code structure once an instruction set is guessed.
+
+### Across products and versions (same date) **[measured]**
+
+* The guitar's bank 4 and the drums' bank 4 are word-for-word identical from page 7 (about 0x70E4) to the end (79% of page 7, 100%
+  of pages 8 to 15), and so are the guitar's bank 3 and bank 5 against the drums' bank 5. The first 13% of page 0
+  (186 words, about 744 bytes) is identical in **all three products**, including the microphone, which otherwise shares
+  only those words. So the transform is the same for every product and every unit: no per-device key, and the unit's own
+  flash holds the same words the updater's `.pjf` holds (57% to 73% equal against v1.02).
+* With ten images under one position key, bits 0 and 16 are the only lanes whose values agree more than chance across images at
+  the same offset (majority share 0.74 and 0.71, against 0.625 for chance). The other 30 lanes show no skew at all, which a
+  plain XOR with a per-position key would not hide (code has skewed bits). So the transform mixes bits within a word, for
+  instance an addition or multiplication by a position-dependent value per 16-bit half, where only the lowest bit of each half
+  stays a simple function of the plain bit.
+* Differences between v1.02 and the older flash version (5.5% of halfwords equal before 0x70E4) look random under both
+  subtraction and XOR: the code moved, so aligned words are not comparable edits.
+* Idea that costs nothing: the unit's USB descriptors (device, configuration and the DFU functional descriptor, plus any
+  string descriptors) might name the chip family. Windows' USBView or `usbview`-style tools show them without writing.
