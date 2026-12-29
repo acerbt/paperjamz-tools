@@ -2,7 +2,7 @@
 // accounted for), then sends them in one firmware-update session, each read back and compared, then returns the unit to
 // normal mode. Nothing is sent if any change cannot be planned.
 import { planWrite, executeWrite, planRestore, DfuWriter, WriteRefused } from "./writer.js";
-import { changeMode } from "./dfu.js";
+import { changeMode, leaveDfu } from "./dfu.js";
 import { openUnit } from "./host-transport.js";
 
 export function applyPlan(image, plan) {
@@ -61,7 +61,7 @@ export async function runSync({ host, unit, stage, backup, layout, onSay = () =>
   } finally {
     await dfu.close();
     onSay("Switching the unit back to normal mode…");
-    await changeMode(open, 0);
+    await leaveDfu(open);
   }
   if (failed) return { ok: false, done, failed, image };
   return { ok: true, done, image };
@@ -78,6 +78,6 @@ export async function runRestore({ host, unit, failed, onSay = () => {}, sleep }
   } finally {
     await dfu.close();
     onSay("Switching the unit back to normal mode…");
-    await changeMode(open, 0);
+    await leaveDfu(open);
   }
 }

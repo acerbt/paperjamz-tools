@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crc32 } from "../core/crc32.js";
-import { Dfu, changeMode, readBytes, readBlocks, DfuError, DETACH, CLRSTATUS, ABORT, DNLOAD, GETSTATE, GETSTATUS, UPLOAD, INFO_ADDR } from "../core/dfu.js";
+import { Dfu, changeMode, leaveDfu, readBytes, readBlocks, DfuError, DETACH, CLRSTATUS, ABORT, DNLOAD, GETSTATE, GETSTATUS, UPLOAD, INFO_ADDR } from "../core/dfu.js";
 import { parseInfo, describeInfo, crcOk, regions, chunkCrcs, summarizeExtent } from "../core/info.js";
 import { FakeUnit } from "../core/fake-unit.js";
 
@@ -34,8 +34,28 @@ test("enter dfu and come back", async () => {
   assert.equal(u.state, 2);
   assert.equal(await d.getState(), 2);
   assert.ok(u.log.some((e) => e[0] === 0x21 && e[1] === DETACH));
-  await changeMode(open(u), 0, { sleep: noSleep });
+  await d.close();
+  await leaveDfu(open(u), { sleep: noSleep });
   assert.equal(u.state, 0);
+  assert.equal(u.openCount, 0, "no connection is left open: WinUSB would refuse the next one");
+});
+
+test("a connection that is never closed locks the unit, and the error says so at once", async () => {
+  const u = new FakeUnit({ state: 0 });
+  await changeMode(open(u), 2, { sleep: noSleep });            // never closed
+  let waited = 0;
+  await assert.rejects(changeMode(open(u), 0, { sleep: async () => { waited++; } }), /in use by another program/);
+  assert.equal(waited, 0, "it does not sit through the five second wait");
+});
+
+test("several modes in a row, as the page does them, leave nothing open", async () => {
+  const u = new FakeUnit({ state: 0 });
+  for (let i = 0; i < 3; i++) {
+    const d = await changeMode(open(u), 2, { sleep: noSleep });
+    await d.close();
+    await leaveDfu(open(u), { sleep: noSleep });
+    assert.equal(u.openCount, 0);
+  }
 });
 
 test("error and transfer states are cleared like the app does", async () => {

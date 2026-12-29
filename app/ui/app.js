@@ -1,6 +1,6 @@
 import { createHost } from "./host.js";
 import { listUnits, openUnit } from "../core/host-transport.js";
-import { Dfu, changeMode, readBytes, INFO_ADDR, STATE_NAMES } from "../core/dfu.js";
+import { Dfu, changeMode, leaveDfu, readBytes, INFO_ADDR, STATE_NAMES } from "../core/dfu.js";
 import { parseInfo, describeInfo } from "../core/info.js";
 import { backupFlash, sha256Hex } from "../core/backup.js";
 import { libraryRoot, saveFile, saveText } from "../core/files.js";
@@ -80,7 +80,7 @@ async function info() {
   } finally {
     await dfu.close();
     say("Switching the unit back to normal mode…");
-    await changeMode(open, 0);
+    await leaveDfu(open);
     say("Done. The unit is back in normal mode.");
   }
 }
@@ -104,7 +104,7 @@ async function backup() {
   } finally {
     await dfu.close();
     say("Switching the unit back to normal mode…");
-    await changeMode(open, 0);
+    await leaveDfu(open);
   }
   if (result.ok) sessionBackup = { data: result.data, sha256: result.sha256, from: "made in this session" };
   const name = `backup-${stamp()}${result.ok ? "" : "-INCOMPLETE"}`;
@@ -267,7 +267,7 @@ async function readUnit() {
   say("Switching the unit into firmware-update mode to look at its slots…");
   const dfu = await changeMode(open, 2);
   try { contents = await readContents(dfu, layout); }
-  finally { await dfu.close(); say("Switching the unit back to normal mode…"); await changeMode(open, 0); }
+  finally { await dfu.close(); say("Switching the unit back to normal mode…"); await leaveDfu(open); }
   refreshNow();
   for (const c of contents) say(describeSlot(c) + ".");
 }

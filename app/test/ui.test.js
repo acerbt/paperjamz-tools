@@ -44,3 +44,11 @@ test("with an empty library the page says where to put files, and nothing can be
   assert.match(textOf(els.liblist), /Put \.pjs song files in the Songs folder/);
   assert.equal(els.sync.disabled, true);
 });
+
+test("reading the slots, checking and reading again in a row never reports the unit as in use", async () => {
+  for (const b of [els["read-unit"], els.check, els["read-unit"], els.info, els["read-unit"]]) {
+    els.result.children = [];
+    await b.click();
+    assert.doesNotMatch(lines().join("\n"), /in use by another program|Something went wrong/);
+  }
+});

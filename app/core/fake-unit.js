@@ -45,6 +45,8 @@ export class FakeUnit {
   }
   async open() {
     if (this.missingOpens) { this.missingOpens--; throw new UsbError("device not present"); }
+    // WinUSB allows one handle at a time: a connection that was never closed locks everyone else out.
+    if (this.openCount > 0 && this.singleHandle !== false) throw new UsbError("The unit is in use by another program. Close the original Paper Jamz Pro program and try again.");
     return new FakeTransport(this, this.gen);
   }
 }

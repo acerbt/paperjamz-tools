@@ -94,6 +94,8 @@ export async function changeMode(open, target, { timeoutMs = 5000, stepMs = 100,
     } catch (e) {
       // After DETACH the unit resets itself, so the next transfer is expected to fail.
       if (!(e instanceof DfuError) && e?.name !== "UsbError") throw e;
+      // Another program (or a connection of ours that was never closed) holds the unit: waiting will not help.
+      if (/in use by another program/i.test(e.message)) { if (dfu) await dfu.close(); throw e; }
       log(`device not answering (${e.message}); looking for it again`);
       if (dfu) await dfu.close();
       dfu = null;
@@ -101,6 +103,13 @@ export async function changeMode(open, target, { timeoutMs = 5000, stepMs = 100,
     await sleep(stepMs);
   }
   throw new DfuError(`Timeout waiting for device to get to ${target === 2 ? "dfuIDLE" : "appIDLE"}.`);
+}
+
+// Drive the unit back to normal mode and CLOSE the connection that comes back. changeMode returns an open connection, and
+// WinUSB lets only one be open: callers that drop it lock every later open out ("in use by another program").
+export async function leaveDfu(open, opts) {
+  const dfu = await changeMode(open, 0, opts);
+  await dfu.close();
 }
 
 // Read `count` 4 KiB blocks from `firstBlock`; any non-zero DFU status stops the read, as in the original.
