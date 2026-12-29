@@ -20,6 +20,18 @@ var window = new PhotinoWindow()
         var w = (PhotinoWindow)sender!;
         w.SendWebMessage(router.Handle(message));
     })
-    .Load(new Uri(address));
+    ;
+
+// "dotnet run -- --hello" shows a fixed page with no file server: it tells apart "the webview does not work here"
+// from "the page did not load".
+if (args.Contains("--hello"))
+{
+    Console.WriteLine("hello mode: showing a fixed page");
+    window.LoadRawString("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Hello</title></head><body><h1>Hello from Paper Jamz</h1><p>If you can read this, the window can show pages.</p></body></html>");
+}
+else
+{
+    window.Load(new Uri(address));
+}
 
 window.WaitForClose();
