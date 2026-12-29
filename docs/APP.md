@@ -27,8 +27,8 @@ dotnet run
 
 Needs the .NET 8 SDK or newer and the WebView2 runtime (already on Windows 11). The unit must be bound to the Paper Jamz
 WinUSB driver and the original program must be closed. Things I could not check and expect to maybe need a fix:
-the exact Photino method names and versions (`Version="4.*"` is a guess), the custom `app://` scheme handler (if the page
-does not load, that is the first suspect), and whether `Load` accepts that address. Send me the build or run errors.
+the exact Photino method names and versions (`Version="4.*"` is a guess), the page's file server (`StaticServer.cs`, loopback HTTP; a first try with a custom `app://` scheme
+showed a blank window and was dropped). Send me the build or run errors.
 
 ## The host contract (what the page may call)
 
