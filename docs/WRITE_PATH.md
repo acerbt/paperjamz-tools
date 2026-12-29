@@ -44,6 +44,7 @@ unit by us.**
 * Every file is followed by 0xFF up to the next 4 KiB boundary and then by older data, never by a blank slot (one slot still
   holds the tail of a song that was there before). So a write only replaces the blocks it sends: the flash is NOR, the unit
   erases per block (likely 4 KiB, not proven), and the app sends no erase request.
+* **Confirmed by running it:** the unit accepts DNLOAD of 4 KiB blocks with an empty closing block and returns to normal mode; status was OK after every block; only the blocks sent changed (a 284-block instrument write changed exactly 284 blocks, the old data after it stayed). Instrument and song writes both played correctly.
 * Songs can be longer than a slot (about four minutes): they run on into the next slots. Choosing a covered slot restarts the
   song. Writing into a slot that an earlier song runs into would cut that song, so the app must not.
 

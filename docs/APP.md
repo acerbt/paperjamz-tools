@@ -75,10 +75,13 @@ stopped. A backup contains the unit's identification string: keep it out of repo
 4. Write path analysis, then sync against a fake unit, then (after a backup and your go-ahead) a real unit.
 5. Firmware update, catalog downloads, editor.
 
-## Writing songs and the instrument (built, simulated only)
+## Writing songs and the instrument (confirmed on one guitar)
 
-`core/writer.js` plans and performs writes; `core/layout.js` holds the observed layout. **None of it has run against a real
-unit.** The tests drive it against a simulated unit that behaves like NOR flash (erase to 0xFF, program clears bits).
+`core/writer.js` plans and performs writes; `core/layout.js` holds the observed layout. **Confirmed on one guitar on 2026-12-29:**
+an instrument write (a block-for-block comparison of two backups showed exactly its 284 blocks changed, the rest of the flash
+identical, and the guitar played the new sounds) and a stock song write into a song slot, both read back identical and playing.
+One unit, one firmware (older than 1.02, blank information block); other units may differ. The tests run it against a simulated
+NOR-flash unit (erase to 0xFF, program clears bits).
 
 * The page can plan a write at any time; the host refuses to send one unless it was started with
   `dotnet run -- --allow-write`, and the page then wants the exact phrase `WRITE MY UNIT` typed each time.
