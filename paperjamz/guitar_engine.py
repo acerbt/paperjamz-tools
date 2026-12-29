@@ -33,8 +33,10 @@ Mode button (song mode)
 With a song playing
 * Perfect Play exists only for songs whose guitar file carries both a backing track and the guitar
   track (two streams) and strum cues.                                                            [verified: 7 of 10]
-  With it on, a strum in either direction unmutes the song's own guitar track, and it is muted again
-  `perfect_hold` seconds after the last strum. The instrument is not played.                    [ears; hold time assumed]
+  The strum cues are markers: if you have not strummed at or before a marker (since the previous one), the
+  song's guitar track stops playing at that marker. A strum after it plays the track through the next marker,
+  and a strum before that marker counts as hitting it. The instrument is not played.            [stated by the user, from using the unit]
+  (`perfect_rule="hold"` keeps the earlier guess: muted `perfect_hold` seconds after the last strum.)
 * Rhythm mode = chords selected and Perfect Play unavailable or off: a strum plays the chord the song
   has at that moment; fret keys are ignored.                                                     [ears]
 * Notes mode: the song's key data (a 5-note pentatonic set that changes through the song) is mapped across
@@ -57,7 +59,8 @@ N_SLOTS = 3
 class Settings:
     mode: str = "notes"            # "notes" or "chords"
     perfect_play: bool = False     # the user's toggle; only has an effect when a song supports it
-    perfect_hold: float = 0.60     # seconds after the last strum before the song's guitar track is muted again
+    perfect_rule: str = "markers"  # "markers": the song's strum cues decide; "hold": muted perfect_hold seconds after a strum
+    perfect_hold: float = 0.60     # "hold" rule only: seconds after the last strum before the song's guitar track is muted
     early: float = 0.20            # seconds: how much earlier than "continue" a legato note starts
     floor: float = 0.30            # seconds: a legato note never starts before this point in a recording
     max_start: float = None        # optional upper limit (seconds) on a legato start
@@ -116,7 +119,7 @@ class SongGuide:
 
     def __init__(self, chords=(), cues=(), keys=(), has_guitar_track=False):
         self.chords = sorted(chords)                       # [(t_sec, root_row, "major"|"minor")]
-        self.cues = list(cues)                             # strum cue times (CC 85)
+        self.cues = sorted(cues)                           # strum cue times (CC 85): the markers
         self.keys = sorted((t, sorted(k)) for t, k in keys if k)
         self.has_guitar_track = bool(has_guitar_track)
         self._ct = [c[0] for c in self.chords]
@@ -246,6 +249,8 @@ class GuitarEngine:
         self._muted_ring = False        # a mode-button muted chord is sounding (not tracked as `ringing`)
         self._gate = False              # the song's guitar track is unmuted
         self._gate_deadline = None
+        self._cue_i = 0                 # index of the next strum marker not yet passed
+        self._window_strum = False      # a strum has landed since the previous marker
 
     # ------------------------------------------------------------ state
     @property
@@ -265,6 +270,10 @@ class GuitarEngine:
 
     def song_time(self, t):
         return t - self._song_t0
+
+    def _markers(self):
+        """True when the song's strum cues decide Perfect Play (the rule the user described), not a fixed hold."""
+        return self.s.perfect_rule == "markers" and self.song is not None and bool(self.song.cues)
 
     def perfect_active(self):
         """Perfect Play is a chords feature: in notes mode your own notes sound over the song instead. [ears]"""
@@ -301,8 +310,19 @@ class GuitarEngine:
 
     # ------------------------------------------------------------ time
     def advance(self, t):
-        """Commands that fall due by time t: the Perfect Play mute after the last strum, a settled chord change."""
+        """Commands that fall due by time t: the Perfect Play mute (at a missed marker, or after the last strum), a settled
+        chord change."""
         out = []
+        if self.playing and self.song is not None and self.song.cues:
+            cues = self.song.cues
+            # A marker is passed once time is strictly beyond it, so a strum exactly at a marker still counts for it.
+            while self._cue_i < len(cues) and self._song_t0 + cues[self._cue_i] < t:
+                at = self._song_t0 + cues[self._cue_i]
+                if self._gate and self._markers() and not self._window_strum:
+                    out.append(GuitarTrack(at, False))          # no strum at or before this marker: the track stops here
+                    self._gate = False
+                self._window_strum = False
+                self._cue_i += 1
         if self._gate and self._gate_deadline is not None and t >= self._gate_deadline:
             out.append(GuitarTrack(self._gate_deadline, False))
             self._gate = False
@@ -338,6 +358,7 @@ class GuitarEngine:
         is time to start strumming. The mode you had is put back when the song stops. [ears; hold time assumed]"""
         pre = self.advance(t)
         self.playing, self._song_t0 = True, t
+        self._cue_i, self._window_strum = 0, False
         self.state = "song"
         self._rh = None
         if defaults:
@@ -345,7 +366,7 @@ class GuitarEngine:
             self.s = self.s.with_(mode="chords", perfect_play=self.perfect_available)
         if self.perfect_active():
             pre.append(GuitarTrack(t, True))
-            self._gate, self._gate_deadline = True, t + self.s.lead_in
+            self._gate, self._gate_deadline = True, (None if self._markers() else t + self.s.lead_in)
         return pre + self._sync_guide(t)
 
     def song_stop(self, t):
@@ -465,11 +486,13 @@ class GuitarEngine:
         if direction not in ("down", "up"):
             raise ValueError("direction must be 'down' or 'up'")
         self._next_dir = "up" if direction == "down" else "down"
+        self._window_strum = True                       # counts for the next marker, at or before it
         if self.perfect_active():                       # the song's own guitar plays; ours stays quiet
             if not self._gate:
                 out.append(GuitarTrack(t, True))
                 self._gate = True
-            self._gate_deadline = t + self.s.perfect_hold
+            if not self._markers():
+                self._gate_deadline = t + self.s.perfect_hold
             return out
         if self.rhythm_active():                        # the song's chord at this moment (plus the lookahead)
             group, root = self.song.chord_at(self.song_time(t) + self.s.rhythm_lookahead)

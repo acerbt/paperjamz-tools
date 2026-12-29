@@ -84,7 +84,7 @@ exactly **3.25 beats after the start**; the others do not. It is not written by 
 compose.ch1_reset_after(score)` to write it. Whether the hardware cares is a question for the real device.
 
 **Not decided by evidence:** whether a chord change must sit on a strum cue (in the shipped songs about half do not);
-how strum cues are used beyond Perfect Play; whether a guitar song may carry a time signature record (one shipped song does).
+how strum cues are used beyond Perfect Play (there they are markers: see ENGINE.md); whether a guitar song may carry a time signature record (one shipped song does).
 
 ## The engine preview
 

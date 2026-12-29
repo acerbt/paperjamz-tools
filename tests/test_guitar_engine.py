@@ -239,6 +239,7 @@ def guide(has_track=True):
 
 
 def playing(**kw):
+    kw = {"perfect_rule": "hold", **kw}
     e = GuitarEngine(Settings(**kw), song=guide(kw.pop("has_track", True)))
     e.song_start(100.0, defaults=False)             # keep exactly the settings the test gave
     if kw.get("lead_in") == 0.0:
@@ -650,12 +651,12 @@ def test_the_free_style_settings_come_back_when_the_song_stops():
 
 
 def test_the_songs_guitar_track_starts_at_once_and_stays_until_the_first_strum():
-    e = GuitarEngine(Settings(lead_in=10.0, perfect_hold=0.6), song=guide())
+    e = GuitarEngine(Settings(lead_in=10.0, perfect_hold=0.6, perfect_rule="hold"), song=guide())
     assert e.song_start(100.0) == [GuitarTrack(100.0, True)]
     assert e.advance(105.0) == [] and e._gate                  # still waiting for you to start strumming
     assert e.strum(106.0) == []                                # open already: this strum starts the normal hold
     assert e.advance(106.5) == [] and e.advance(107.0) == [GuitarTrack(106.6, False)]
-    e2 = GuitarEngine(Settings(lead_in=10.0), song=guide())
+    e2 = GuitarEngine(Settings(lead_in=10.0, perfect_rule="hold"), song=guide())
     e2.song_start(100.0)
     assert e2.advance(111.0) == [GuitarTrack(110.0, False)]    # never strummed: it gives up after the lead-in
     assert e2.strum(112.0) == [GuitarTrack(112.0, True)]
@@ -896,3 +897,56 @@ def test_a_covered_slot_is_not_selectable_and_an_empty_one_starts_nothing():
     assert out[0] == Click(2.0, "off") and "Slot 3 is empty" in out[1].text
     assert not any(isinstance(c, SongStart) for c in e.fret_down(3.0, 3) + e.fret_down(3.1, 2))
     assert e.fret_down(4.0, 1) == [SongStart(4.0, 0)]
+
+
+# ---- Perfect Play and the strum markers (the rule as the user found it on the unit)
+def marker_engine():
+    g = SongGuide(chords=[(0.0, 50, "major")], cues=[2.0, 4.0, 6.0], has_guitar_track=True)
+    e = GuitarEngine(Settings(perfect_play=True, mode="chords"), song=g)
+    assert e.song_start(100.0, defaults=False) == [GuitarTrack(100.0, True)]   # the song's guitar plays from the start
+    return e
+
+
+def test_no_strum_before_the_first_marker_and_the_guitar_track_stops_there():
+    e = marker_engine()
+    assert e.advance(101.9) == []
+    assert e.advance(102.5) == [GuitarTrack(102.0, False)]
+
+
+def test_a_strum_before_a_marker_carries_the_track_to_the_next_marker_which_then_needs_its_own_strum():
+    e = marker_engine()
+    assert e.strum(101.5) == []                       # already playing; this strum is for the marker at 2.0
+    assert e.advance(103.0) == []                     # marker 2.0 was hit
+    assert e.advance(104.5) == [GuitarTrack(104.0, False)]   # nothing since: it stops at marker 4.0
+
+
+def test_a_strum_exactly_on_a_marker_counts_for_it():
+    e = marker_engine()
+    e.strum(101.5)
+    assert e.strum(104.0) == []
+    assert e.advance(105.0) == []                     # marker 4.0 hit by the strum on it
+    assert e.advance(106.5) == [GuitarTrack(106.0, False)]
+
+
+def test_a_strum_after_the_track_stopped_plays_it_through_the_next_marker():
+    e = marker_engine()
+    e.advance(102.5)                                  # stopped at 2.0
+    assert e.strum(103.0) == [GuitarTrack(103.0, True)]
+    assert e.advance(104.5) == []                     # the strum landed before marker 4.0, so that marker is hit
+    assert e.advance(106.5) == [GuitarTrack(106.0, False)]   # and 6.0 needs another strum
+
+
+def test_the_hold_rule_is_still_available():
+    g = SongGuide(chords=[(0.0, 50, "major")], cues=[2.0, 4.0, 6.0], has_guitar_track=True)
+    e = GuitarEngine(Settings(perfect_play=True, mode="chords", perfect_rule="hold", lead_in=0.0), song=g)
+    e.song_start(100.0, defaults=False); e.advance(100.0)
+    assert e.strum(101.0) == [GuitarTrack(101.0, True)]
+    assert e.advance(102.0) == [GuitarTrack(101.6, False)]
+
+
+def test_a_song_without_cues_falls_back_to_the_hold_rule():
+    g = SongGuide(chords=[(0.0, 50, "major")], cues=[], has_guitar_track=True)
+    e = GuitarEngine(Settings(perfect_play=True, mode="chords", lead_in=0.0), song=g)
+    e.song_start(100.0, defaults=False); e.advance(100.0)
+    assert e.strum(101.0) == [GuitarTrack(101.0, True)]
+    assert e.advance(102.0) == [GuitarTrack(101.6, False)]

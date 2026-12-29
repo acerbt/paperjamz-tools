@@ -143,8 +143,16 @@ Changing the sound never changes the loaded songs. Command line: `--hardware gar
   has no guitar track. Your earlier settings come back when the song stops. **[ears; restore assumed]**
 * **The song's guitar track begins at once** and stays open until your first strum, or `lead_in` (10 s) passes, so you have time to start strumming. **[ears; 10 s assumed]**
 * **Perfect Play needs chords mode.** In notes mode the song's guitar track plays all the time at `guide_gain` (0.35) as a guide. **[ears; level assumed]**
-* With Perfect Play on, a strum in either direction emits `GuitarTrack(on=True)` to unmute the song's own guitar. `perfect_hold`
-  seconds (default 0.6) after the last strum it emits `GuitarTrack(on=False)`. Stopping the song or turning Perfect Play off mutes at once.
+* **The strum cues are markers (rule found by the user on the unit, 2026-12-29).** The song's guitar track plays from the start. If you
+  have not strummed at or before a marker (since the previous marker), the track stops playing at that marker. A strum after
+  that plays the track through the onset of the next marker, and a strum that lands before the next marker counts as hitting it;
+  the marker after that needs its own strum again. A strum exactly on a marker counts for it. The engine emits
+  `GuitarTrack(on=True)` at the strum that restarts the track and `GuitarTrack(on=False)` at the missed marker's time.
+  Stopping the song or turning Perfect Play off mutes at once. **[stated by the user; the first marker's window starting at
+  the song start, and a song with no cues, are assumptions]** The earlier guess, `perfect_rule="hold"`: mute `perfect_hold`
+  seconds (default 0.6) after the last strum, and `lead_in` seconds at the start, is kept as an option and is the fallback for a
+  song with no cues. Open: whether the track resumes from the strum or from where the song would be (we assume the song's own
+  timeline, as a muted track), and what the original does with a strum long before the next marker.
   The instrument itself is not played, and fret keys are ignored. **[ears; hold time assumed]**
   The mute is time driven: call `advance(t)` regularly (every event method also does it first) to collect it.
 * **Rhythm mode** is chords selected with Perfect Play unavailable or off. A strum plays the chord the song has at that moment, and fret keys are ignored. **[ears]**
