@@ -31,7 +31,7 @@ def test_write_and_verify_against_a_fake_unit(tmp_path):
 
 def test_refuses_outside_regions_and_without_a_real_backup(tmp_path):
     t = w.FakeTransport()
-    for addr in (0x0, 0x10000, 0x30000, 0x8000, 0x4F000, 0x5D0000):     # boot, ID, firmware banks, gaps, past the slot
+    for addr in (0x0, 0x10000, 0x30000, 0x8000, 0x4F000, 0x800000):     # boot, ID, firmware banks, gaps, past the end of the flash
         with pytest.raises(w.WriteError):
             w.write_region(t, addr, b"x", backup=backup_file(tmp_path))
     with pytest.raises(w.WriteError, match="backup is required"):
