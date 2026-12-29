@@ -98,7 +98,7 @@ banks (0x10000, 0x20000, 0x30000) and the boot area (0 to 0x8000) of a full back
   In every `.pjf` seen, banks 4 and 5 are the **same image** (identical statistics), so there are two app copies and one
   different image at bank 3 (the guitar only; the drum and microphone files have banks 4 and 5 only).
 * Guitar bank 3 (v1.02 `.pjf`) against the unit's bank at 0x10000: 4417 of 16384 words differ, in 55 runs, all below word
-  5232 (0x5340). Pages 5 to 15 are 99.5 to 100% identical. So the image is about 21 KiB of content followed by a tail that does not
+  5123 (0x4FEC) except the last 5 words (the CRC). Pages 5 to 15 are 99.5 to 100% identical. So the image is about 21 KiB of content followed by a tail that does not
   change between versions. Differing runs at words 4853, 4981 and 5109 (stride 128 words, 14 words each) look like
   records of a table. The differing words show no small XOR or subtraction differences (mean popcount of the XOR 15.9 of 32).
 
@@ -107,7 +107,7 @@ banks (0x10000, 0x20000, 0x30000) and the boot area (0 to 0x8000) of a full back
   class (word index mod 8) is 0.00 or 1.00 in 8 of 9 images (0.01 and 0.99 in the guitar's v1.02 banks 4 and 5). Lane 0 per
   class 0..7 is 0,0,1,1,1,0,0,1; lane 16 is 1,0,1,1,1,1,0,1. These are the same in guitar, drum and the unit's flash.
 * In the code part (words below 7225) the same class pattern appears with a 70/30 bias: the lane values equal the tail pattern
-  about 68% of the time (lane 0) and 81% (lane 16) in app images, 57%/49% in the microphone, and about 79% (lane 0) in bank 3.
+  about 68% of the time (lane 0) and 81% (lane 16) in app images, 43%/51% in the microphone (its plaintext is not skewed that way), and about 79% (lane 0) in bank 3.
   Removing the periodic pattern leaves lanes 0 and 16 mostly 0 (ones share 0.14 to 0.32), so **the model "stored = plain XOR key,
   with a key whose lanes 0 and 16 are periodic with period 8 words" fits all 11 images**. It also explains why only those
   two lanes show bias: the other 30 lanes of the key are not periodic, so they hide the plaintext's skew.
