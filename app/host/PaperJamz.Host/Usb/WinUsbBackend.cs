@@ -101,6 +101,13 @@ public sealed class WinUsbBackend : IUsbBackend
                 throw new UsbException($"Transfer failed (Windows error {Marshal.GetLastWin32Error()}).");
         }
 
+        public void Download(ushort block, byte[] data)
+        {
+            var setup = new SetupPacket { RequestType = 0x21, Request = 1, Value = block, Index = 0, Length = (ushort)data.Length };
+            if (!WinUsb_ControlTransfer(iface, setup, data, (uint)data.Length, out _, IntPtr.Zero))
+                throw new UsbException($"Transfer failed (Windows error {Marshal.GetLastWin32Error()}).");
+        }
+
         public void Dispose()
         {
             if (iface != IntPtr.Zero) { WinUsb_Free(iface); iface = IntPtr.Zero; }

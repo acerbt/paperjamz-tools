@@ -49,7 +49,7 @@ class Layout:
         return None
 
 
-GUITAR_OBSERVED = Layout(song_slots=[0x170000, 0x3A0000], instruments=(0x50000, 0x170000))
+GUITAR_OBSERVED = Layout(song_slots=[0x170000, 0x3A0000, 0x5D0000], instruments=(0x50000, 0x170000))
 
 
 def plan_blocks(addr, data):

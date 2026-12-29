@@ -23,6 +23,30 @@
       <p><button id="backup" type="button" aria-describedby="backup-note">Back up everything on the instrument</button>
         <span id="backup-note">Reads all of the unit's memory twice and saves it only if both reads match. Nothing is written to the unit. It takes a few minutes. The backup contains the unit's own identification, so keep it to yourself.</span></p>
     </section>
+    <section aria-labelledby="write-h">
+      <h2 id="write-h">Put a song or instrument on the instrument</h2>
+      <p id="write-status"></p>
+      <p><label for="file">Song or instrument file (.pjs or .pji)</label>
+        <input id="file" type="file" accept=".pjs,.pji"></p>
+      <p><label for="target">Put it in</label>
+        <select id="target">
+          <option value="song:0">Song slot 1</option>
+          <option value="song:1">Song slot 2</option>
+          <option value="song:2">Song slot 3</option>
+          <option value="instrument:0">The instrument</option>
+        </select></p>
+      <p><label for="bkfile">Saved backup to check against (optional)</label>
+        <input id="bkfile" type="file" accept=".bin" aria-describedby="bkfile-note">
+        <span id="bkfile-note">Leave empty to use the backup made in this session. A write needs a complete backup of the instrument.</span></p>
+      <p><button id="plan" type="button" aria-describedby="plan-note">Plan the write</button>
+        <span id="plan-note">Shows what would happen. Nothing is sent to the unit.</span></p>
+      <p><label for="phrase">Type WRITE MY UNIT to allow the write</label>
+        <input id="phrase" type="text" autocomplete="off" spellcheck="false"></p>
+      <p><button id="write" type="button" disabled aria-describedby="write-note">Write to the instrument</button>
+        <span id="write-note">Replaces what is in the chosen place. The result is read back and compared.</span></p>
+      <p><button id="restore" type="button" disabled aria-describedby="restore-note">Put the old contents back</button>
+        <span id="restore-note">Only after a write failed: writes the blocks it touched back from the backup. It asks for the same typed phrase.</span></p>
+    </section>
     <section aria-labelledby="out-h">
       <h2 id="out-h">Results</h2>
       <div id="result" role="log" aria-live="polite" tabindex="-1"></div>

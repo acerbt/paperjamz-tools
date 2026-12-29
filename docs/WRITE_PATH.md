@@ -37,7 +37,19 @@ unit by us.**
 3. The attribute table for units whose info block is blank, and the erase granularity of the flash.
 4. Whether GETSTATUS poll timeouts are honoured (the original appears to read status once and not wait).
 
+## Observed in a full backup of one guitar (not read from code)
+
+* The flash is 8 MiB. Instrument at 0x50000 (area 0x120000), song slots at 0x170000, 0x3A0000, 0x5D0000, stride 0x230000;
+  everything below 0x50000 is boot data, the unit's ID, three firmware banks and an empty information block.
+* Every file is followed by 0xFF up to the next 4 KiB boundary and then by older data, never by a blank slot (one slot still
+  holds the tail of a song that was there before). So a write only replaces the blocks it sends: the flash is NOR, the unit
+  erases per block (likely 4 KiB, not proven), and the app sends no erase request.
+* Songs can be longer than a slot (about four minutes): they run on into the next slots. Choosing a covered slot restarts the
+  song. Writing into a slot that an earlier song runs into would cut that song, so the app must not.
+
 ## What exists in this repo
+
+`app/core/writer.js` (JavaScript, simulated unit only) implements the rules above; see docs/APP.md.
 
 `paperjamz/dfuwrite.py` implements the sequence above against a **fake unit** only. It refuses addresses outside named
 regions, needs a whole-flash backup that covers the whole region, and reads every block back to verify.

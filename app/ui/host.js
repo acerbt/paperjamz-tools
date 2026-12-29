@@ -27,5 +27,7 @@ function nativeHost() {
 
 export function createHost() {
   if (typeof window !== "undefined" && window.external && typeof window.external.sendMessage === "function") return nativeHost();
+  // Tests can supply their own simulated host (with its own pretend unit and write policy) before the page loads.
+  if (globalThis.__pjSimulatedHost) return { native: false, ...globalThis.__pjSimulatedHost };
   return { native: false, ...createFakeHost() };
 }

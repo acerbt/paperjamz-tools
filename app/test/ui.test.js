@@ -12,7 +12,7 @@ function el() {
     append(c) { this.children.push(c); },
   };
 }
-const ids = ["find", "check", "info", "backup", "where", "result"];
+const ids = ["find", "check", "info", "backup", "where", "result", "write-status", "file", "target", "bkfile", "plan", "phrase", "write", "restore"];
 const els = Object.fromEntries(ids.map((i) => [i, el()]));
 globalThis.document = { getElementById: (i) => els[i], createElement: () => ({ textContent: "" }) };
 const lines = () => els.result.children.map((c) => c.textContent);

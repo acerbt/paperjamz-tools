@@ -5,8 +5,11 @@ namespace PaperJamz.Host;
 
 /// <summary>
 /// The page asks, the host does. One JSON message in ({id, method, params}), one out ({id, result} or {id, error}).
-/// The calls and their limits match core/fake-host.js, which the tests exercise. The host refuses anything that could
-/// write to a unit: only the read and mode-change requests the original app uses are allowed.
+/// The calls and their limits match core/fake-host.js, which the tests exercise. Unless the program was started with
+/// --allow-write, the host refuses anything that could write to a unit: only the read and mode-change requests the
+/// original app uses are allowed. With --allow-write, usb.download (DFU DNLOAD) also works, and only for the guitar and
+/// only for blocks 0x50..0x7FF: boot code, the unit's identification, the firmware banks and the information block
+/// (everything below 0x50000) can never be written through this host.
 /// </summary>
 public sealed class Router
 {
@@ -15,10 +18,12 @@ public sealed class Router
     static readonly HashSet<int> Out = new() { 0, 4, 6 };
 
     readonly IUsbBackend usb;
+    readonly bool allowWrite;
     readonly Dictionary<int, IUsbDevice> open = new();
+    readonly Dictionary<int, int> pids = new();
     int nextHandle = 1;
 
-    public Router(IUsbBackend usb) { this.usb = usb; }
+    public Router(IUsbBackend usb, bool allowWrite = false) { this.usb = usb; this.allowWrite = allowWrite; }
 
     public string Handle(string message)
     {
@@ -42,14 +47,16 @@ public sealed class Router
         switch (method)
         {
             case "host.info":
-                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0" };
+                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0", writeEnabled = allowWrite };
             case "usb.list":
                 return usb.List().Select(u => new { vid = u.Vid, pid = u.Pid, name = u.Name }).ToArray();
             case "usb.open":
             {
-                var dev = usb.Open(p.GetProperty("vid").GetInt32(), p.GetProperty("pid").GetInt32());
+                int pid = p.GetProperty("pid").GetInt32();
+                var dev = usb.Open(p.GetProperty("vid").GetInt32(), pid);
                 int h = nextHandle++;
                 open[h] = dev;
+                pids[h] = pid;
                 return new { handle = h };
             }
             case "usb.controlIn":
@@ -67,6 +74,19 @@ public sealed class Router
                 Device(p).ControlOut((byte)request, (ushort)p.GetProperty("value").GetInt32());
                 return null;
             }
+            case "usb.download":
+            {
+                if (!allowWrite) throw new RefusedException("this copy of the program was started without write access");
+                int h = p.GetProperty("handle").GetInt32();
+                int block = p.GetProperty("block").GetInt32();
+                byte[] data = Convert.FromBase64String(p.GetProperty("b64").GetString() ?? "");
+                if (data.Length > 4096) throw new RefusedException("more than 4096 bytes in one block");
+                if (!pids.TryGetValue(h, out int pid) || pid != 0x000B) throw new RefusedException("writing is only enabled for the guitar");
+                bool inRange = block >= 0x50 && block <= 0x800 && (data.Length == 0 || block < 0x800);
+                if (!inRange) throw new RefusedException($"block {block} is outside the part of the flash that may be written");
+                Device(p).Download((ushort)block, data);
+                return null;
+            }
             case "fs.root":
                 return new { path = Library.Root };
             case "fs.append":
@@ -78,6 +98,7 @@ public sealed class Router
             case "usb.close":
             {
                 int h = p.GetProperty("handle").GetInt32();
+                pids.Remove(h);
                 if (open.Remove(h, out var dev)) dev.Dispose();
                 return null;
             }

@@ -37,6 +37,7 @@ showed a blank window and was dropped). Send me the build or run errors.
 | `usb.find()`, `usb.open(id)` | list and open units (VID 0x1A88, PID 0x000A/B/C) |
 | `transport.controlIn(request, value, length)` | DFU class request, device to host (0xA1, wIndex 0) |
 | `transport.controlOut(request, value)` | DFU class request, host to device, no data. The host **refuses 1 (DNLOAD)** as well; the page code also refuses it |
+| `usb.download` | DFU DNLOAD, **refused unless the program was started with `--allow-write`**; then only for the guitar and only blocks 0x50..0x7FF (data) or 0x50..0x800 (the empty closing block). Boot, the unit's ID, the firmware banks and the information block, everything below 0x50000, can never be written through the host |
 | `fs.root`, `fs.append` | the library folder's path; add bytes to a new file under `Backups/` (never overwrites). More file calls come with the library |
 | `ffmpeg.decode(path)` | run `ffmpeg -i path -ac 1 -ar 18750 -f s16le -` and stream the samples |
 | `driver.status()`, `driver.install()` | check for the WinUSB driver; install it from the user's own installer (needs admin once) |
@@ -73,3 +74,25 @@ stopped. A backup contains the unit's identification string: keep it out of repo
 3. Library: import from stock, scan, convert (port of `pjs`, `pji`, `adpcm`; Python output as the test reference).
 4. Write path analysis, then sync against a fake unit, then (after a backup and your go-ahead) a real unit.
 5. Firmware update, catalog downloads, editor.
+
+## Writing songs and the instrument (built, simulated only)
+
+`core/writer.js` plans and performs writes; `core/layout.js` holds the observed layout. **None of it has run against a real
+unit.** The tests drive it against a simulated unit that behaves like NOR flash (erase to 0xFF, program clears bits).
+
+* The page can plan a write at any time; the host refuses to send one unless it was started with
+  `dotnet run -- --allow-write`, and the page then wants the exact phrase `WRITE MY UNIT` typed each time.
+* Targets are named regions only: song slots 1 to 3 (0x170000, 0x3A0000, 0x5D0000) and the instrument (0x50000, up to
+  0x120000 bytes). The flash is 8 MiB.
+* A complete 8 MiB backup is required; the region it holds must look as expected (a `PJSG` or `PJIG` header), and just before
+  writing the unit is read again and must still match the backup in every block about to be replaced.
+* The write sends 4096-byte blocks (last padded with 0xFF), reads status after each, ends with an empty closing block, then
+  reads everything back and compares. A failure stops at once and offers to put the old blocks back from the backup.
+* **Songs may be longer than their slot** (a slot is about four minutes; the original has no length check). A long song
+  covers the slots after it and destroys what starts there; choosing a covered slot plays the long song again from its
+  start. Writing into a slot is refused if an earlier song runs into it, because that would cut the earlier song in half. A
+  song must also end before the end of the flash. (Rules from the user's knowledge of the original app, not from our reading.)
+* After a write the block just past the file is compared with the backup. Unchanged means the unit erased only the 4 KiB blocks
+  it was given; the leftover data seen after every song in the real backup suggests exactly that.
+* First real test, when you say go: write song slot 2 or 3 with its own bytes from the backup (the plan says "no change"),
+  then a different song.

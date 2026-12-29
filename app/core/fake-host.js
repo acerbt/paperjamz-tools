@@ -10,19 +10,23 @@ const SAFE_PATH = /^Backups\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
-export function createFakeHost({ units = [new FakeUnit({ state: 0 })] } = {}) {
+// Same write policy as the native host (Router.cs): off unless the program was started with --allow-write; only the
+// guitar; only blocks 0x50..0x7FF (everything below 0x50000 is boot code, identification, firmware and information).
+export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = false } = {}) {
   const open = new Map();
+  const pids = new Map();
   const files = new Map();
   let next = 1;
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
-    "host.info": async () => ({ platform: "simulated", version: "0" }),
+    "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite }),
     "usb.list": async () => units.map(() => ({ vid: 0x1a88, pid: 0x000b, name: "Paper Jamz Pro guitar (simulated)" })),
     "usb.open": async ({ vid, pid }) => {
       if (vid !== 0x1a88) throw new UsbError("device not present");
       const t = await units[0].open();
       const handle = next++;
       open.set(handle, t);
+      pids.set(handle, pid);
       return { handle };
     },
     "usb.controlIn": async ({ handle, request, value, length }) => {
@@ -33,6 +37,17 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })] } = {}) {
     "usb.controlOut": async ({ handle, request, value }) => {
       if (!OUT_OK.has(request)) throw new Refused(`request ${request} is not allowed`);
       await get(handle).controlOut(request, value);
+      return null;
+    },
+    "usb.download": async ({ handle, block, b64 }) => {
+      if (!allowWrite) throw new Refused("this copy of the program was started without write access");
+      const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      if (data.length > 4096) throw new Refused("more than 4096 bytes in one block");
+      if (pids.get(handle) !== 0x000b) throw new Refused("writing is only enabled for the guitar");
+      if (!Number.isInteger(block) || block < 0x50 || block > 0x800 || (data.length > 0 && block >= 0x800)) {
+        throw new Refused(`block ${block} is outside the part of the flash that may be written`);
+      }
+      await get(handle).download(block, data);
       return null;
     },
     "fs.root": async () => ({ path: "(simulated library folder)" }),
@@ -46,7 +61,7 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })] } = {}) {
       files.set(path, merged);
       return null;
     },
-    "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); if (t) await t.close(); return null; },
+    "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); pids.delete(handle); if (t) await t.close(); return null; },
   };
   return {
     units, files,

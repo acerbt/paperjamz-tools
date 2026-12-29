@@ -1,6 +1,7 @@
 namespace PaperJamz.Host.Usb;
 
-/// <summary>One open unit. Only the DFU class requests the original app uses; nothing here can download.</summary>
+/// <summary>One open unit. The DFU class requests the original app uses, plus Download, which the router only passes on
+/// when the program was started with --allow-write.</summary>
 public interface IUsbDevice : IDisposable
 {
     /// <summary>Device to host class request (bmRequestType 0xA1, wIndex 0).</summary>
@@ -8,6 +9,10 @@ public interface IUsbDevice : IDisposable
 
     /// <summary>Host to device class request with no data (bmRequestType 0x21, wIndex 0).</summary>
     void ControlOut(byte request, ushort value);
+
+    /// <summary>DFU_DNLOAD (bmRequestType 0x21, request 1, wValue = block number, wIndex 0) with up to 4096 bytes of data;
+    /// an empty array is the zero-length transfer that ends a download.</summary>
+    void Download(ushort block, byte[] data);
 }
 
 public sealed record UsbInfo(int Vid, int Pid, string Name, string Path);

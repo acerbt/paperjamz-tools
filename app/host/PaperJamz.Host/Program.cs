@@ -12,7 +12,11 @@ static class Program
     static void Main(string[] args)
     {
         string root = Path.GetFullPath(AppContext.BaseDirectory);
-        var router = new Router(UsbBackends.ForThisPlatform());
+        // Writing to the unit is off unless this flag is given: "dotnet run -- --allow-write". Even then the page must
+        // show a fresh backup and ask for a typed confirmation before it sends anything.
+        bool allowWrite = args.Contains("--allow-write");
+        var router = new Router(UsbBackends.ForThisPlatform(), allowWrite);
+        if (allowWrite) Console.WriteLine("WRITE ACCESS IS ON: the page may write songs and the instrument to the guitar after you confirm in the page.");
         using var server = new StaticServer(root);
         string address = $"http://127.0.0.1:{server.Port}/ui/index.html";
         Console.WriteLine($"showing {address}");
