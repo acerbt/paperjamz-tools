@@ -169,3 +169,42 @@ No decoded bytes yet. The next experiments that can still move things, none of w
    it with the scrambled image: one matched pair gives the whole key for those offsets, which would settle XOR against
    additive immediately.
 3. Compare more banks per offset: every extra firmware version at the same offset narrows a per-position key once a plaintext model exists.
+
+## Round 3: self-clues (scripts `tools/fw/t4_coupling.py`, `t5_decoders.py`) **[measured]**
+
+1. **Padding.** Guitar bank 3 follows the same exact lane 0/16 class pattern from word 5125 (where its content stops) to the end,
+   and is word-identical across versions there, so it is padding in the same position key. In the app banks the pattern starts at
+   word 7225. So every bank has content, then constant-in-lanes-0/16 words, and the key at a given offset is the same in every bank, in boot and in
+   all three products (**no reset at a bank boundary**; banks 1 and 3 are identical from 0x70E4 and boot equals bank 2 over 0x70E4 to 0x7FFF).
+   What the fill value is cannot be told: lanes 0 and 16 are consistent with either 0 or all-ones, and the other 30 lanes
+   are indistinguishable from random in all cases. **[padding: strongly supported; value: unknown]**
+2. **The two 16-bit halves are not independent.** Between two versions (guitar v1.02 vs old flash, and guitar vs drums), among
+   4412, 6825 and 7075 changed words in the code part, **0 words changed in only one half** (independent halves would predict ~1700, ~380
+   and ~150). Any change to a word changes both halves. So per-half models (affine y=(a*x+b) mod 65536 per half, or per-half
+   XOR/add/rotate) cannot be the whole transform; the word is mixed as a unit (a 32-bit operation, or a Feistel-like step
+   that couples the halves). Changed words differ in each of lanes 1..15 and 17..31 about half the time (0.49 to 0.52, full avalanche; popcount mean
+   15.9) but lane 0 only 37% to 39% and lane 16 only 46% to 47%: lane 0 is not mixed (stored lane 0 is plain lane 0 XOR the period-8 key bit),
+   lane 16 is mostly unmixed. **This rules out plain XOR with any key and plain per-word addition of a key
+   if the plaintext is sensibly structured (a changed bit would stay local).**
+3. **Padding as a key oracle fails.** At words 5125..7224 the app banks hold content where bank 3 holds padding. Decoding by
+   XOR, 32-bit subtraction or per-half subtraction against the padding gives random output (byte entropy 7.97 to 7.98, no lane skewed
+   beyond 0.15) for every pairing (v1.02, old and drum against bank 3 v1.02 and old). A bit-by-bit search for a constant odd
+   multiplier K^-1 (so that K^-1*(y - pad) has skewed low lanes, 32-bit and per half) scores no better than uniform random words (best 1.21 vs null 1.16 to 1.24 for 32 bits). **So no
+   `y = K*x + b_i` or `y = K*(x ^ b_i)` with a position-independent odd K and a position-only b_i.** Position-dependent
+   multipliers or nonlinear rounds remain possible.
+4. **Page structure.** Stored words repeat across page pairs 8/9, 10/11, 12/13, 14/15 (and 8-11 against 12-15) in 5.5% to 14% of positions
+   and never in the odd pairings 9/10, 11/12, 13/14 (XOR of paired words zero-biased only in the former). So the key at an offset very likely
+   does not depend on index bit 10 (and bit 12 for pages 8 to 15), while it does depend on the low 9 bits; the repeats are equal plaintext under an equal key.
+   That would make the tail contain **real repeated data**, not just fill. **[hypothesis; not separable from fill without plaintext]**
+
+### What can and cannot be identified without known plaintext
+* **Identifiable from ciphertext alone** (done): the transform is a fixed function of the offset inside the image (same for every product, unit and bank); words
+  are the unit of mixing; lanes 0 and 16 carry plaintext XOR a period-8 key and are not mixed; the padding start
+  of each image; which regions of two versions are byte-identical.
+* **Not identifiable without a crib:** the key bits of lanes 1 to 15 and 17 to 31 (XOR versus add versus multiply), the plaintext
+  fill value, and any code-level meaning. Each extra ciphertext-only comparison between versions only tells us *where* plaintext
+  differs, never *what* it is. The one place a guess could become a crib: padding is probably constant 0x00000000 or 0xFFFFFFFF;
+  with the tail words being K_i(c), that tests any candidate generator `K_i(c)` directly over 9158 words (already run for the common cheap generators, no hit).
+* Consequently the next thing that could work is a **search over structured models** against the padding words, using the facts above (word-mixing, lane 0 and 16
+  unmixed, key independent of bank and index bit 10): small Feistel networks with a position-derived round key and lane-0-preserving round
+  functions. The search space is large and I have not run it.
