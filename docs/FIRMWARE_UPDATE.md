@@ -285,3 +285,46 @@ nothing about the cipher. Inside one image, the data say the opposite.
 * **What would actually validate or produce a key:** an image whose plaintext in some class is known. Candidates: a firmware update that changes one known thing,
   the unit's own boot sequence observed over USB if the boot area is ever exposed, or any plain copy of the first 744 bytes shared by all three products.
   Known-plaintext attack on the class keys then needs only one known word per class and bank-parity family (256 words).
+
+## Round 6: what the bank-to-bank comparison rules out (scripts `tools/fw/t16_keydiff_pure.py`, `t17_lane_graph.py`) **[measured]**
+
+Inputs: the `.pjf` section pairs for bank 4 (0x20000) and bank 5 (0x30000) of the guitar and the drums, and the unit's old
+flash at the same two addresses. Banks 4 and 5 hold the same plaintext as far as can be told: the set of positions where guitar
+equals drums is the same in both banks (9,140 positions, zero in only one), and bits 0 and 16 of `bank4 XOR bank5` are 0 at all 16,380 words, in code as well
+as in the tail.
+
+* **Pure XOR with a position-and-bank key table is rejected as the whole transform.** If `stored = plain XOR K[bank][class]` and the plaintext is the same
+  in both banks, `D = bank4 XOR bank5` would equal `K4 XOR K5` and would be identical for the guitar, the drums and the old flash at every
+  position. Instead, wherever the guitar and drum plaintext differ (7,240 positions, including 165 in the tail and 72 in the first 200 words),
+  `D_guitar == D_drum` at **0** of them, and each of the 30 lanes other than 0 and 16 agrees only 50% of the time (lane by lane,
+  three product pairs). Addition (32-bit, per 16-bit half) fails the same test (the equal-share table is identical to XOR's).
+  So **no lane other than 0 and 16 is a data-independent keyed lane** across banks.
+* **Near-duplicates do not carry across banks.** For 1,596 position pairs in one key class that are within 5 bits of each other in bank 4,
+  1,450 have a large difference in bank 5 (popcount about 15), and the same stored difference is never repeated. If the same plaintext were
+  XORed with different keys, the stored difference would be the same in both banks. So either the two banks hold different plaintext at those positions
+  (while keeping the same equality pattern, lanes 0 and 16, and the shared-prefix), or bank 5 is a nonlinear position-dependent bijection of bank 4's stored words.
+  **I cannot yet tell these apart.** The within-bank leakage (Round 4, items 1 and 2) therefore describes the near-duplicate structure of the *plaintext or of one
+  stage*, and is not a model of the cipher.
+* **Lane participation in near-duplicates (`t17`).** Of 2,247 near pairs (1 to 6 bits), the lanes involved are far from uniform: 26 to 29 (615 to 886
+  each), 11 and 12 (427, 527), then 5, 6, 21 to 24, 30 and 31; every other lane about 80 to 120 (the multi-bit background). The common masks
+  are 0x08000000, 0x04000000, 0x18000000, 0x20000000, 0x10000000 and 0x0c000000. Whether that is a plaintext field layout or a property of the cipher is not decided.
+* **Low-bit stream (lanes 0 and 16).** Stored, identical in both bit-14 families and in every bank pair (`bank4 XOR bank5` is 0 there): by word index mod 8,
+  lane 0 = 0,0,1,1,1,0,0,1 and lane 16 = 1,0,1,1,1,1,0,1, starting at word 0 of a bank, in every image. These are the stored values over regions whose plaintext is constant in those
+  lanes, so the key stream is this pattern up to one unknown constant bit per lane (a global complement); it does not change between firmware versions
+  or products. This part is **solid**.
+* **Bit 14.** Bank pairs 0x10000/0x30000 share a tail and 0x20000/boot share a different one. That is consistent with the key (or the bank content) depending on word bit 14; the nonlinear
+  relation between the two banks above says the dependence is not a simple XOR of a bank key.
+
+### Identifiability (what ciphertext alone can and cannot give)
+* For any model `stored_i = f_i(plain_i)` with a bijection `f_i` per position (a table or an arbitrary function), replacing `f_i` by `f_i o g_i^-1` and the plaintext by `g_i(plain_i)` for any
+  position-wise bijection `g_i` reproduces every observation exactly. So from ciphertext alone the only things that are determined are what any such change preserves: **which words
+  are equal** across images at the same position, the lanes that pass through unchanged (0 and 16, with a period-8 pattern), and structure that a given
+  model class forces (for example "XOR-only" forces `D` to be the same across products, and the data reject it). Without a prior on the plaintext, no key, table or round function can be recovered.
+* A prior that would break the ambiguity: the smallest useful one is not a clear image but **any structural expectation about the plaintext that holds in every key class**
+  (for instance a lane that is constant or skewed in every class, a word value that is guaranteed to occur, or a relation between neighbouring words). I tested four such priors on
+  the existing images (constant lanes 0 and 16 in the tail, a repeated pad word, skewed lanes in code, near-neighbour similarity); only lanes 0 and 16 satisfy one. So with these
+  images the answer is: *the 30 non-trivial lanes are not identifiable*, and I have no smaller model than "lanes 0 and 16 are plain XOR a period-8 key; the rest is a position- and bank-dependent
+  nonlinear bijection whose in-class near-duplicate structure is not preserved across banks."
+* **Indirect cribs:** the `.pjf` container fields (the constant 0x2144DF1C, section size, device code, version and build strings, start offset) are metadata outside the scrambled payload,
+  so they are not plaintext of the image. The updater and the Mac plug-in write the payload unchanged. I have not found known bytes inside any of the available artifacts. I did not
+  search for public firmware of related products (the chip family is unknown).
