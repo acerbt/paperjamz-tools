@@ -27,12 +27,19 @@ export function parseInfo(block) {
 const hex8 = (n) => n.toString(16).padStart(8, "0");
 
 export function describeInfo(info) {
+  if (info.erased) {
+    return [
+      "The information block at 0x40000 is blank: every byte is 0xFF.",
+      "The original program expects the tag PJPU there, so this unit does not have the usual information block.",
+    ];
+  }
+  const printable = /^[\x20-\x7e]{4}$/.test(info.tag);
+  const tag = printable ? `"${info.tag}"` : [...info.tag].map((c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join(" ");
   const lines = [
-    `tag "${info.tag}" (${info.tagOk ? "PJPU as expected" : "NOT PJPU"})`,
+    `tag ${tag} (${info.tagOk ? "PJPU as expected" : "NOT PJPU"})`,
     `u16 fields after the tag: ${info.u16A}, ${info.u16B} (the app expects 1 and 0)`,
     `trailing CRC-32: stored ${hex8(info.crcStored)}, computed ${hex8(info.crcComputed)} -> ${info.crcOk ? "match" : "no match"}`,
   ];
-  if (info.erased) lines.push("block is all 0xFF (erased)");
   for (const s of info.strings) lines.push("text: " + s);
   return lines;
 }

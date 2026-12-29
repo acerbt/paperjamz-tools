@@ -94,7 +94,12 @@ test("info block parses and describes", async () => {
   assert.ok(describeInfo(info).some((l) => l.includes("PJPU as expected")));
   const blank = parseInfo(new Uint8Array(0x1000).fill(0xff));
   assert.ok(blank.erased && !blank.tagOk && !blank.crcOk);
-  assert.ok(describeInfo(blank).includes("block is all 0xFF (erased)"));
+  const blankText = describeInfo(blank);
+  assert.equal(blankText.length, 2);
+  assert.match(blankText[0], /information block at 0x40000 is blank/);
+  assert.ok(!blankText.join(" ").includes("\u00ff"), "no raw byte characters are shown");
+  const odd = new Uint8Array(0x1000); odd.set([1, 2, 3, 4]);
+  assert.match(describeInfo(parseInfo(odd))[0], /^tag 01 02 03 04 \(NOT PJPU\)/);
   assert.equal(crcOk(new Uint8Array(4)), false);
 });
 

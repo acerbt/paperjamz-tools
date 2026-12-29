@@ -13,10 +13,10 @@
       <h2 id="unit-h">Your instrument</h2>
       <p id="where"></p>
       <p><button id="find" type="button">Find instrument</button></p>
-      <p><button id="check" type="button">Check status</button>
-        Reads the unit's state only. Nothing is changed.</p>
-      <p><button id="info" type="button">Read device information</button>
-        Switches the unit into firmware-update mode to read it, then back. Nothing is written.</p>
+      <p><button id="check" type="button" aria-describedby="check-note">Check status</button>
+        <span id="check-note">Reads the unit's state only. Nothing is changed.</span></p>
+      <p><button id="info" type="button" aria-describedby="info-note">Read device information</button>
+        <span id="info-note">Switches the unit into firmware-update mode to read it, then back. Nothing is written.</span></p>
     </section>
     <section aria-labelledby="out-h">
       <h2 id="out-h">Results</h2>
