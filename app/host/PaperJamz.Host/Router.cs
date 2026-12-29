@@ -1,0 +1,91 @@
+using System.Text.Json;
+using PaperJamz.Host.Usb;
+
+namespace PaperJamz.Host;
+
+/// <summary>
+/// The page asks, the host does. One JSON message in ({id, method, params}), one out ({id, result} or {id, error}).
+/// The calls and their limits match core/fake-host.js, which the tests exercise. The host refuses anything that could
+/// write to a unit: only the read and mode-change requests the original app uses are allowed.
+/// </summary>
+public sealed class Router
+{
+    // UPLOAD 2, GETSTATUS 3, GETSTATE 5  /  DETACH 0, CLRSTATUS 4, ABORT 6.  DNLOAD (1) is deliberately absent.
+    static readonly HashSet<int> In = new() { 2, 3, 5 };
+    static readonly HashSet<int> Out = new() { 0, 4, 6 };
+
+    readonly IUsbBackend usb;
+    readonly Dictionary<int, IUsbDevice> open = new();
+    int nextHandle = 1;
+
+    public Router(IUsbBackend usb) { this.usb = usb; }
+
+    public string Handle(string message)
+    {
+        int id = 0;
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            var root = doc.RootElement;
+            id = root.GetProperty("id").GetInt32();
+            string method = root.GetProperty("method").GetString() ?? "";
+            var p = root.TryGetProperty("params", out var pp) ? pp : default;
+            return Reply(id, Dispatch(method, p));
+        }
+        catch (UsbException e) { return Error(id, "UsbError", e.Message); }
+        catch (RefusedException e) { return Error(id, "RefusedError", e.Message); }
+        catch (Exception e) { return Error(id, "Error", e.Message); }
+    }
+
+    object? Dispatch(string method, JsonElement p)
+    {
+        switch (method)
+        {
+            case "host.info":
+                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0" };
+            case "usb.list":
+                return usb.List().Select(u => new { vid = u.Vid, pid = u.Pid, name = u.Name }).ToArray();
+            case "usb.open":
+            {
+                var dev = usb.Open(p.GetProperty("vid").GetInt32(), p.GetProperty("pid").GetInt32());
+                int h = nextHandle++;
+                open[h] = dev;
+                return new { handle = h };
+            }
+            case "usb.controlIn":
+            {
+                int request = p.GetProperty("request").GetInt32(), length = p.GetProperty("length").GetInt32();
+                if (!In.Contains(request)) throw new RefusedException($"request {request} is not allowed");
+                if (length < 0 || length > 4096) throw new RefusedException("length above 4096");
+                var data = Device(p).ControlIn((byte)request, (ushort)p.GetProperty("value").GetInt32(), (ushort)length);
+                return Convert.ToBase64String(data);
+            }
+            case "usb.controlOut":
+            {
+                int request = p.GetProperty("request").GetInt32();
+                if (!Out.Contains(request)) throw new RefusedException($"request {request} is not allowed");
+                Device(p).ControlOut((byte)request, (ushort)p.GetProperty("value").GetInt32());
+                return null;
+            }
+            case "usb.close":
+            {
+                int h = p.GetProperty("handle").GetInt32();
+                if (open.Remove(h, out var dev)) dev.Dispose();
+                return null;
+            }
+            default:
+                throw new RefusedException($"unknown host call {method}");
+        }
+    }
+
+    IUsbDevice Device(JsonElement p)
+    {
+        int h = p.GetProperty("handle").GetInt32();
+        return open.TryGetValue(h, out var d) ? d : throw new UsbException("no such handle");
+    }
+
+    static string Reply(int id, object? result) => JsonSerializer.Serialize(new { id, result });
+    static string Error(int id, string name, string message) => JsonSerializer.Serialize(new { id, error = new { name, message } });
+
+    sealed class RefusedException : Exception { public RefusedException(string m) : base(m) { } }
+}

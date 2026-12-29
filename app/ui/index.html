@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Paper Jamz</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>Paper Jamz</h1></header>
+  <main>
+    <section aria-labelledby="unit-h">
+      <h2 id="unit-h">Your instrument</h2>
+      <p id="where"></p>
+      <p><button id="find" type="button">Find instrument</button></p>
+      <p><button id="check" type="button">Check status</button>
+        Reads the unit's state only. Nothing is changed.</p>
+      <p><button id="info" type="button">Read device information</button>
+        Switches the unit into firmware-update mode to read it, then back. Nothing is written.</p>
+    </section>
+    <section aria-labelledby="out-h">
+      <h2 id="out-h">Results</h2>
+      <div id="result" role="log" aria-live="polite" tabindex="-1"></div>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

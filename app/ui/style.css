@@ -1,0 +1,4 @@
+body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem 2rem; max-width: 60rem; }
+button { font: inherit; padding: .4rem .8rem; }
+#result p { margin: .2rem 0; }
+:focus-visible { outline: 3px solid #0050c8; outline-offset: 2px; }
