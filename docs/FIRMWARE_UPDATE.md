@@ -87,3 +87,85 @@ banks (0x10000, 0x20000, 0x30000) and the boot area (0 to 0x8000) of a full back
   subtraction and XOR: the code moved, so aligned words are not comparable edits.
 * Idea that costs nothing: the unit's USB descriptors (device, configuration and the DFU functional descriptor, plus any
   string descriptors) might name the chip family. Windows' USBView or `usbview`-style tools show them without writing.
+
+## Round 2: attacking the transform (scripts in `tools/fw/`, all read-only)
+
+`tools/fw/fwload.py` loads the three `.pjf` files and the flash banks from a folder (`PJ_FW_DIR`); `t1_lsb.py`, `t2_key.py`,
+`t3_gen.py` reproduce every number below. Nothing is written to a unit and no image is stored in the repo.
+
+### Bank roles **[measured]**
+* A `.pjf` section's `bank` field maps to flash as `(bank - 2) * 0x10000`: bank 3 = 0x10000, bank 4 = 0x20000, bank 5 = 0x30000.
+  In every `.pjf` seen, banks 4 and 5 are the **same image** (identical statistics), so there are two app copies and one
+  different image at bank 3 (the guitar only; the drum and microphone files have banks 4 and 5 only).
+* Guitar bank 3 (v1.02 `.pjf`) against the unit's bank at 0x10000: 4417 of 16384 words differ, in 55 runs, all below word
+  5232 (0x5340). Pages 5 to 15 are 99.5 to 100% identical. So the image is about 21 KiB of content followed by a tail that does not
+  change between versions. Differing runs at words 4853, 4981 and 5109 (stride 128 words, 14 words each) look like
+  records of a table. The differing words show no small XOR or subtraction differences (mean popcount of the XOR 15.9 of 32).
+
+### Both special lanes are a fixed periodic key over a constant tail **[measured]**
+* In the shared tail (words 7225 to 16382 of a bank) lane 0 and lane 16 are **exactly** periodic: the share of ones per
+  class (word index mod 8) is 0.00 or 1.00 in 8 of 9 images (0.01 and 0.99 in the guitar's v1.02 banks 4 and 5). Lane 0 per
+  class 0..7 is 0,0,1,1,1,0,0,1; lane 16 is 1,0,1,1,1,1,0,1. These are the same in guitar, drum and the unit's flash.
+* In the code part (words below 7225) the same class pattern appears with a 70/30 bias: the lane values equal the tail pattern
+  about 68% of the time (lane 0) and 81% (lane 16) in app images, 57%/49% in the microphone, and about 79% (lane 0) in bank 3.
+  Removing the periodic pattern leaves lanes 0 and 16 mostly 0 (ones share 0.14 to 0.32), so **the model "stored = plain XOR key,
+  with a key whose lanes 0 and 16 are periodic with period 8 words" fits all 11 images**. It also explains why only those
+  two lanes show bias: the other 30 lanes of the key are not periodic, so they hide the plaintext's skew.
+* This **disfavours** the affine model `y = (a*x + b) mod 65536` with odd `a` and even `b` as the *whole* story: that map leaves
+  the least significant bit equal to the plaintext's, so the stored LSB would carry the plaintext's own statistics with no
+  period-8 key. The observed LSB follows a period-8 key in every image whatever the plaintext. It does not rule out an
+  odd `a` with an odd `b` (which flips the LSB), but then `b` would have to be periodic in its lowest bit only.
+  The affine coefficients themselves cannot be solved from one ciphertext per position; they need known plaintext. **[inconclusive]**
+* **Correction of an earlier statement:** the tail is not a "shared library" that is the same plaintext in every image; lane 0 and 16
+  being constant over the whole tail says the plaintext there is constant in those lanes (most likely padding), while the other
+  lanes still contain pseudo-random-looking words, so the tail stored words are very probably *the key stream itself*
+  (plaintext fill XOR key). That is a **hypothesis**; there are no known values to confirm it.
+
+### The key stream in the tail **[measured; what generates it is unknown]**
+* 9158 tail words, 8616 distinct (a random 32-bit stream would give about 9158). Whole-word equalities exist only at lags
+  of 512 (82 pairs), 1024 (229, only between pages 8/9, 10/11, 12/13, 14/15), 2048 (56) and 4096 (168, only from pages 8 to 11 to 12 to 15).
+  When the high halves are equal the low halves are equal too (P both 5.5% against 0.6% for independent halves), so these are
+  whole-word coincidences, not independent half-word ones. That favours real repeated content inside the tail or key
+  structure that is shared by page pairs; it cannot be told apart without a crib.
+* The key is not affine over GF(2) in the index bits (XOR delta for flipping index bit j has a top-share of 0 to 5%), nor
+  additive (same for subtraction), so it is not a sum or XOR of per-bit contributions.
+* Not a cheap hash of the index: CRC-32 (LE and BE, index and byte offset), FNV-1a, MurmurHash3 finalizer, Jenkins one-at-a-time,
+  Fibonacci hashing and `i*i` all give at most 1 matching word of 9158 against a constant XOR or addition. Not an LCG of the
+  common constants (0 of 400 triples), no successor determinism (471 of 8615 distinct values have two different successors),
+  and not a Mersenne Twister window for seeds 0 to 4095.
+
+### What the 744-byte common prefix can and cannot do
+* All three products share the first 47 words exactly, and most of the next ~80 (mic = guitar = drum equal at 129 of the first 186
+  words). Words 47 to ~130 are mostly shared with small gaps. That is a startup block (vector table and runtime setup) built from
+  the same library in all three products. With the key unknown, plaintext cannot be read from it, and I did not
+  find a vector-table shape to test an ARM or other instruction set against. **[no finding]**
+
+### USB descriptors and the chip
+* The repo already reads them (`python -m paperjamz.dfuprobe` is passive; `docs/DEVICE.md` has the first real dump). Nothing in
+  it names a chip: manufacturer "WowWee Group Ltd.", DFU 1.10, attributes 0x0F (will detach), detach timeout 60000 ms, transfer
+  size 4096, class FE/01/01 in runtime mode. DFU on a chip-on-board part is usually a vendor-written class driver, so the
+  descriptors do not identify the silicon. To capture a complete dump on Windows without writing anything: close the Paper Jamz
+  app, plug the unit in, and run `python -m paperjamz.dfuprobe` (passive), or use USBView from the Windows SDK and save the text.
+  The VID 0x1A88 is not used to infer a vendor.
+
+### What we need before choosing an emulator
+* **Required, in order of value:** (1) one firmware image in the clear (from a vendor SDK, an earlier unencrypted release, or the
+  original app's updater sources if a version ever shipped them unscrambled), or (2) the chip's part number. Either gives
+  a crib or an instruction set. With a known instruction set, the 744-byte prefix and any fixed headers become cribs, and
+  the key lanes can be recovered position by position where the plaintext is guessable.
+* **Candidate frameworks once the CPU is known:** Unicorn or QEMU for ARM and similar cores; MAME-style cores for 8-bit/16-bit
+  micros; Renode if the part is a known Cortex-M or Zynq-style SoC. A memory map would need: boot ROM and flash windows (this
+  device maps bank 0 at the boot area, banks 1 to 3 at 0x10000, 0x20000 and 0x30000), RAM size, a USB device controller
+  (DFU runtime and DFU mode, VID 0x1A88), SPI or parallel access to the 8 MiB NOR flash (the unit's flash holds the songs and sounds),
+  an audio codec or DAC, the strum/fret sensors and the mic ADC. Hardware accesses to intercept: USB endpoint control,
+  flash erase/program, timers, GPIO for the buttons and the DFU entry check, and the boot-time checks of the bank CRCs.
+  No emulator is chosen until the CPU is known.
+
+### Where this leaves the goal
+No decoded bytes yet. The next experiments that can still move things, none of which touch a unit:
+1. Check the other CRC: the last word of each section is a CRC-32 of the scrambled bytes. If a bank's *last* sections hold a short
+   unscrambled trailer, it is a crib for a few words.
+2. If a clear firmware turns up anywhere (an older updater, a different Paper Jamz product, a dump from a similar toy from the same chip family), pair
+   it with the scrambled image: one matched pair gives the whole key for those offsets, which would settle XOR against
+   additive immediately.
+3. Compare more banks per offset: every extra firmware version at the same offset narrows a per-position key once a plaintext model exists.
