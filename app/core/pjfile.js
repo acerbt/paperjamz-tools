@@ -86,3 +86,28 @@ export function extentOf(info) {
   if (info.declaredSize !== undefined) return info.declaredSize;
   return info.kind === "song" ? info.dataEnd : null;
 }
+
+// A quick look at just the start of a file (the first few KiB): signature, title, artist and the recorded size, when the
+// metadata lies inside what was given. Used to list a library or the slots of a unit without reading whole files.
+export function peekHead(d) {
+  const r = { ok: false, sig: "", kind: null };
+  if (d.length < 0x14) return r;
+  r.sig = text(d, 0, 4);
+  r.kind = r.sig === "PJSG" || r.sig === "PJSD" ? "song" : r.sig === "PJIG" || r.sig === "PJID" ? "instrument" : null;
+  if (!r.kind) return r;
+  const offMeta = u32(d, 8);
+  if (offMeta < 0x14 || offMeta + 20 > d.length) return r;
+  const n = u32(d, offMeta + 16);
+  if (n > 64 || offMeta + 20 + 8 * n > d.length) return r;
+  for (let i = 0; i < n; i++) {
+    const id = u32(d, offMeta + 20 + 8 * i), vo = u32(d, offMeta + 24 + 8 * i);
+    if (vo + 4 > d.length) continue;
+    const ln = u32(d, vo);
+    if (vo + 4 + ln > d.length) continue;
+    if (id === META.TITLE) r.title = text(d, vo + 4, ln);
+    else if (id === META.ARTIST) r.artist = text(d, vo + 4, ln);
+    else if (id === META.FILE_SIZE && ln === 4) r.declaredSize = u32(d, vo + 4);
+  }
+  r.ok = true;
+  return r;
+}

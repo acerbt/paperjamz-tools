@@ -1,20 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { installDom, UI_IDS, textOf } from "./dom.js";
 
-// A tiny stand-in for the DOM: just what ui/app.js touches.
-function el() {
-  const listeners = {};
-  return {
-    children: [], disabled: false, textContent: "",
-    addEventListener(t, f) { (listeners[t] ??= []).push(f); },
-    click() { return Promise.all((listeners.click ?? []).map((f) => f())); },
-    replaceChildren() { this.children = []; },
-    append(c) { this.children.push(c); },
-  };
-}
-const ids = ["find", "check", "info", "backup", "where", "result", "write-status", "file", "target", "bkfile", "plan", "phrase", "write", "restore", "exfile", "extract"];
-const els = Object.fromEntries(ids.map((i) => [i, el()]));
-globalThis.document = { getElementById: (i) => els[i], createElement: () => ({ textContent: "" }) };
+const els = installDom(UI_IDS);
 const lines = () => els.result.children.map((c) => c.textContent);
 
 await import("../ui/app.js");
@@ -28,6 +16,7 @@ test("find, check and read information work against the simulated unit", async (
   assert.match(els.where.textContent, /Found: Paper Jamz Pro guitar/);
   assert.match(els.where.textContent, /simulated/);
 
+  els.result.children = [];
   await els.check.click();
   assert.deepEqual(lines().length, 1);
   assert.match(lines()[0], /State 0: appIDLE\. Status OK\./);
@@ -49,4 +38,9 @@ test("backup reads twice, verifies, saves and returns the unit to normal mode", 
   assert.match(out, /Backup complete and verified: 8388608 bytes, two reads identical\. SHA-256 [0-9a-f]{64}/);
   assert.match(out, /Saved as backup-\d{8}-\d{6}\.bin in the Backups folder/);
   assert.equal(els.backup.disabled, false);
+});
+
+test("with an empty library the page says where to put files, and nothing can be synced", () => {
+  assert.match(textOf(els.liblist), /Put \.pjs song files in the Songs folder/);
+  assert.equal(els.sync.disabled, true);
 });

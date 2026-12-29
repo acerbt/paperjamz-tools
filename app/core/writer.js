@@ -6,7 +6,7 @@
 //     identification, the firmware banks or the information block;
 //   * a whole-flash backup (8 MiB) must be given, the region in it must hold what the layout expects, and the unit must
 //     still match that backup in every block about to be replaced (read again right before writing);
-//   * the writer needs the exact confirmation phrase and a write-capable connection (DfuWriter);
+//   * the writer needs a write-capable connection (DfuWriter) and a layout marked writable;
 //   * every block is read back after the write and compared; a mismatch is reported, never ignored.
 // Order, as in the original's writeBlock_: a placeholder goes to the slot's first block, then the other blocks in order,
 // then the real first block last (the commit), then an empty closing block. A write that fails before the commit leaves the
@@ -39,6 +39,7 @@ export class DfuWriter extends Dfu {
 
 // ---------------------------------------------------------------- planning (touches nothing)
 export async function planWrite({ layout = GUITAR, kind, index = 0, bytes, backup }) {
+  if (layout.writable === false) refuse(`${layout.name} has not been confirmed on a real unit, so writing to it is turned off.`);
   const region = findRegion(layout, kind, index);
   if (!region) refuse(`This unit has no ${kind} ${index + 1} that I know how to write.`);
   if (!(backup instanceof Uint8Array) || backup.length !== layout.flashSize) {
@@ -124,7 +125,7 @@ export function describePlan(p) {
   return lines;
 }
 
-// Rewrites exactly the blocks `plan` touched with what the backup held. Needs its own confirmation like any write.
+// Rewrites exactly the blocks `plan` touched with what the backup held.
 export async function planRestore(plan, backup) {
   const padded = backup.slice(plan.addr, plan.addr + plan.blocks * BLOCK);
   return { ...plan, restore: true, padded, length: padded.length, sha256: await sha256Hex(padded),
@@ -167,8 +168,7 @@ function firstMismatch(a, b) {
 // `dfu` must be a DfuWriter already in dfuIDLE. `backup` is the whole flash from before the write.
 // Throws WriteRefused before sending anything if a rule fails. After the first block is sent, problems come back as
 // { ok: false, stage, reason, blocksSent } so the caller can offer to restore.
-export async function executeWrite(dfu, plan, backup, { confirm, expectUnchanged = true, onProgress = () => {}, sleep = sleepReal } = {}) {
-  if (confirm !== CONFIRM) refuse(`The confirmation phrase was not typed exactly (${CONFIRM}).`);
+export async function executeWrite(dfu, plan, backup, { expectUnchanged = true, onProgress = () => {}, sleep = sleepReal } = {}) {
   if (!(dfu instanceof DfuWriter)) refuse("This connection is read-only.");
   if (plan.layout.protectedBelow > plan.addr) refuse("That region is protected.");
   if (!(backup instanceof Uint8Array) || backup.length !== plan.layout.flashSize) refuse("A complete backup is needed first.");

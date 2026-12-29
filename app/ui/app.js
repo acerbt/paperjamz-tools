@@ -4,8 +4,11 @@ import { Dfu, changeMode, readBytes, INFO_ADDR, STATE_NAMES } from "../core/dfu.
 import { parseInfo, describeInfo } from "../core/info.js";
 import { backupFlash, sha256Hex } from "../core/backup.js";
 import { libraryRoot, saveFile, saveText } from "../core/files.js";
-import { planWrite, describePlan, planRestore, executeWrite, DfuWriter, WriteRefused, CONFIRM } from "../core/writer.js";
 import { listContents } from "../core/extract.js";
+import { scanLibrary, readLibraryFile, readContents, describeSlot } from "../core/library.js";
+import { layoutForPid } from "../core/layout.js";
+import { Stage } from "../core/stage.js";
+import { runSync, runRestore } from "../core/sync.js";
 
 const host = createHost();
 const $ = (id) => document.getElementById(id);
@@ -23,8 +26,8 @@ function say(text, { clear = false } = {}) {
 }
 
 function busy(on) {
-  for (const id of ["find", "check", "info", "backup", "plan", "extract"]) $(id).disabled = on;
-  if (on) { $("write").disabled = true; $("restore").disabled = true; } else syncWriteButtons();
+  for (const id of ["find", "check", "info", "backup", "extract", "read-unit", "rescan", "cancel", "sync", "restore"]) $(id).disabled = on;
+  if (!on) syncState();
 }
 
 async function run(fn) {
@@ -38,7 +41,7 @@ async function run(fn) {
 async function find() {
   const found = await listUnits(host);
   if (!found.length) {
-    unit = null;
+    unit = null; useUnit();
     $("where").textContent = "No instrument found.";
     say("No instrument found. Connect it with the USB cable and turn it on, close the original Paper Jamz Pro program, then choose Find instrument again.");
     return;
@@ -46,6 +49,8 @@ async function find() {
   unit = found[0];
   $("where").textContent = `Found: ${unit.name}.` + (host.native ? "" : " (This is a simulated unit: the page is not running in the app window.)");
   say(`Found ${unit.name}.`);
+  useUnit();
+  if (layout?.regions.length) await readUnit();
 }
 
 async function needUnit() {
@@ -113,105 +118,212 @@ async function backup() {
   say(`Saved as ${name}.bin in the Backups folder of ${where}. The unit is back in normal mode.`);
 }
 
-// ---------------------------------------------------------------- writing (off unless the program was started with --allow-write)
-let sessionBackup = null;   // { data, sha256, from }
-let currentPlan = null;     // a plan that has been shown and not yet written
-let failedPlan = null;      // a plan whose write failed part-way: its blocks can be restored from the backup
+// ---------------------------------------------------------------- songs and sounds: line up changes, then Sync
+let sessionBackup = null;   // { data, sha256, from }: always the unit as we last knew it
 let writeEnabled = false;
 try { writeEnabled = (await host.call("host.info")).writeEnabled === true; } catch { /* the host says nothing: no writing */ }
-$("write-status").textContent = writeEnabled
-  ? "Writing is turned on in this copy of the program. Nothing is sent until you plan a write, type the phrase and press the write button."
-  : "Writing is turned off in this copy of the program, so you can plan a write here but not send it. Start the program with --allow-write to turn it on.";
 
-function syncWriteButtons() {
-  const typed = $("phrase").value === CONFIRM;
-  $("write").disabled = !(writeEnabled && currentPlan && typed);
-  $("restore").disabled = !(writeEnabled && failedPlan && typed);
+let layout = null;          // the layout of the connected unit
+let stage = null;           // what is lined up
+let contents = [];          // what each slot holds now
+let library = [];           // what the library folders hold
+let failed = null;          // the change that failed part-way, so it can be put back
+const picks = new Map();    // "kind:index" -> its <select>
+
+const keyOf = (kind, index) => `${kind}:${index}`;
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+function currentText(region) {
+  const c = contents.find((x) => x.region === region);
+  return c ? describeSlot(c) : `${cap(region.label)}: not read yet`;
 }
-$("phrase").addEventListener("input", syncWriteButtons);
 
-async function chosenBackup(inputId = "bkfile") {
+function syncState() {
+  const lined = stage ? stage.size : 0;
+  $("sync").disabled = !(writeEnabled && unit && lined && layout?.writable);
+  $("cancel").disabled = !lined;
+  $("restore").hidden = !failed;
+}
+
+function renderStaged() {
+  const ul = $("staged");
+  ul.replaceChildren();
+  const items = stage ? stage.list() : [];
+  if (!items.length) { const li = document.createElement("li"); li.textContent = "Nothing is lined up."; ul.append(li); }
+  for (const it of items) {
+    const li = document.createElement("li");
+    li.textContent = `${cap(it.region.label)} will hold "${it.title}"${it.artist ? " by " + it.artist : ""}.` +
+      (it.covers.length ? ` It runs over song slot${it.covers.length > 1 ? "s" : ""} ${it.covers.map((i) => i + 1).join(" and ")}, which will no longer hold their own songs.` : "");
+    ul.append(li);
+  }
+  syncState();
+}
+
+async function choose(kind, index, path) {
+  const sel = picks.get(keyOf(kind, index));
+  if (!stage) return;
+  if (!path) { stage.remove(kind, index); renderStaged(); return; }
+  const item = library.find((x) => x.path === path);
+  if (!item) return;
+  let bytes;
+  try { bytes = await readLibraryFile(host, item.path, item.size); }
+  catch (e) { say(`Could not read ${item.file}: ${e.message}`); if (sel) sel.value = stage.get(kind, index)?.path ?? ""; return; }
+  const r = stage.put(kind, index, { name: item.file, bytes });
+  if (r.ok) { stage.get(kind, index).path = path; if (sel) sel.value = path; }
+  else if (sel) sel.value = stage.get(kind, index)?.path ?? "";
+  say(r.message);
+  renderStaged();
+}
+
+function option(value, text) { const o = document.createElement("option"); o.value = value; o.textContent = text; return o; }
+
+function fillSelect(sel, kind, region) {
+  sel.replaceChildren(option("", "Leave as it is"));
+  for (const it of library) {
+    if (it.kind !== kind) continue;
+    if (it.sig !== region.sig) continue;
+    sel.append(option(it.path, `${it.title}${it.artist ? " by " + it.artist : ""}`));
+  }
+}
+
+// Labels are made immediately before their controls, so a screen reader attaches each to the right one.
+function buildPickers() {
+  picks.clear();
+  const slots = $("slotlist"), voices = $("voices");
+  slots.replaceChildren(); voices.replaceChildren();
+  if (!layout || !layout.regions.length) {
+    const li = document.createElement("li");
+    li.textContent = unit ? `This instrument's memory layout is not known well enough to show its slots yet.` : "No instrument found yet.";
+    slots.append(li);
+    return;
+  }
+  for (const region of layout.regions) {
+    const kind = region.kind;
+    const li = document.createElement("li");
+    li.dataset.kind = kind; li.dataset.index = String(region.index);
+    const text = document.createElement("span");
+    text.id = `now-${kind}-${region.index}`;
+    text.textContent = currentText(region);
+    li.append(text, document.createTextNode(" "));
+    const label = document.createElement("label");
+    label.htmlFor = `pick-${kind}-${region.index}`;
+    label.textContent = kind === "song" ? `Song for ${region.label}` : `Sound for ${region.label}`;
+    const sel = document.createElement("select");
+    sel.id = label.htmlFor;
+    fillSelect(sel, kind, region);
+    sel.addEventListener("change", () => run(() => choose(kind, region.index, sel.value)));
+    li.append(label, document.createTextNode(" "), sel);
+    // Dragging a library item onto a slot does the same as choosing it in the list.
+    li.addEventListener("dragover", (e) => e.preventDefault());
+    li.addEventListener("drop", (e) => { e.preventDefault(); const path = e.dataTransfer?.getData("text/plain"); if (path) return run(() => choose(kind, region.index, path)); });
+    picks.set(keyOf(kind, region.index), sel);
+    (kind === "song" ? slots : voices).append(li);
+  }
+  if (!voices.children.length) {
+    const p = document.createElement("p");
+    p.textContent = "This instrument has no sounds to choose.";
+    voices.append(p);
+  }
+}
+
+function refreshNow() {
+  for (const region of layout?.regions ?? []) {
+    const t = document.getElementById(`now-${region.kind}-${region.index}`);
+    if (t) t.textContent = currentText(region);
+  }
+}
+
+function renderLibrary() {
+  const ul = $("liblist");
+  ul.replaceChildren();
+  if (!library.length) {
+    const li = document.createElement("li");
+    li.textContent = "Nothing found yet. Put .pjs song files in the Songs folder and .pji sound files in the Instruments folder of your Paper Jamz library, then choose Look in my library again.";
+    ul.append(li);
+    return;
+  }
+  for (const it of library) {
+    const li = document.createElement("li");
+    li.textContent = `${it.kind === "song" ? "Song" : "Sound"}: ${it.title}${it.artist ? " by " + it.artist : ""} (${it.file})`;
+    li.draggable = true;
+    li.addEventListener("dragstart", (e) => e.dataTransfer?.setData("text/plain", it.path));
+    ul.append(li);
+  }
+}
+
+async function rescan() {
+  const r = await scanLibrary(host);
+  library = r.items;
+  const where = await libraryRoot(host);
+  $("library-note").textContent = `Library: ${where}. ${library.length} song or sound file${library.length === 1 ? "" : "s"} found.` + (r.skipped.length ? ` ${r.skipped.length} other file${r.skipped.length === 1 ? " was" : "s were"} not Paper Jamz files and left out.` : "");
+  renderLibrary();
+  buildPickers();
+  for (const [k, it] of stage?.items ?? []) { const sel = picks.get(k); if (sel && it.path) sel.value = it.path; }
+}
+
+async function readUnit() {
+  if (!(await needUnit())) return;
+  const open = () => openUnit(host, unit);
+  say("Switching the unit into firmware-update mode to look at its slots…");
+  const dfu = await changeMode(open, 2);
+  try { contents = await readContents(dfu, layout); }
+  finally { await dfu.close(); say("Switching the unit back to normal mode…"); await changeMode(open, 0); }
+  refreshNow();
+  for (const c of contents) say(describeSlot(c) + ".");
+}
+
+function useUnit() {
+  layout = unit ? layoutForPid(unit.pid) : null;
+  stage = layout ? new Stage(layout) : null;
+  contents = []; failed = null;
+  buildPickers(); renderStaged();
+  if (layout && !layout.writable) say(`Writing to ${layout.name.replace(/ \(.*\)/, "")} is not turned on yet, because its layout has not been checked on a real unit. You can still read it and back it up.`);
+}
+
+async function sync() {
+  if (!stage?.size || !(await needUnit())) return;
+  if (!sessionBackup) {
+    say("Making a backup of the whole instrument first. It takes a few minutes, and happens once per session.");
+    await backup();
+    if (!sessionBackup) { say("The backup was not complete, so nothing was written."); return; }
+  }
+  const res = await runSync({ host, unit, stage, backup: sessionBackup.data, layout, onSay: (t) => say(t) });
+  if (res.image) sessionBackup = { data: res.image, sha256: await sha256Hex(res.image), from: "as last written in this session" };
+  if (res.refused) { say(`Nothing was written: ${res.refused}`); return; }
+  if (res.none) { say("Nothing is lined up."); return; }
+  if (res.ok) {
+    stage.cancel(); for (const s of picks.values()) s.value = "";
+    renderStaged();
+    say(`Done: ${res.done.length} change${res.done.length === 1 ? "" : "s"} written and read back identical. Disconnect and reconnect the instrument, then try it.`);
+    await readUnit();
+    return;
+  }
+  failed = res.failed;
+  say(`${cap(failed.label)} could not be written (${failed.stage} step): ${failed.reason}.` + (res.done.length ? ` Written before that: ${res.done.join(", ")}.` : ""));
+  say(failed.committed
+    ? "The new contents were written but could not be read back correctly. Use Put the old contents back to return to what was there."
+    : "That slot now holds an unfinished write and will not play. Use Put the old contents back to return to what was there, or press Sync again to retry.");
+  syncState();
+}
+
+async function restore() {
+  if (!failed || !(await needUnit())) return;
+  const res = await runRestore({ host, unit, failed, onSay: (t) => say(t) });
+  if (res.ok) {
+    failed = null;
+    say("The old contents are back and read back identical to the backup.");
+    await readUnit();
+  } else say(`Putting the old contents back FAILED at the ${res.stage} step: ${res.reason}. Keep your backup file safe and do not write anything else.`);
+  syncState();
+}
+
+async function chosenBackup(inputId) {
   const f = $(inputId).files?.[0];
   if (f) {
     const data = new Uint8Array(await f.arrayBuffer());
     return { data, sha256: await sha256Hex(data), from: `from the file you chose` };
   }
   return sessionBackup;
-}
-
-async function plan() {
-  currentPlan = null; failedPlan = null;
-  const f = $("file").files?.[0];
-  if (!f) { say("Choose a song or instrument file first."); return; }
-  const bk = await chosenBackup();
-  if (!bk) { say("A write needs a complete backup first. Use Back up everything on the instrument, or choose a saved backup file."); return; }
-  const [kind, index] = $("target").value.split(":");
-  const bytes = new Uint8Array(await f.arrayBuffer());
-  try {
-    const p = await planWrite({ kind, index: Number(index), bytes, backup: bk.data });
-    currentPlan = { ...p, backup: bk };
-    say(`Backup ${bk.from}: ${bk.data.length} bytes, SHA-256 ${bk.sha256}.`);
-    for (const line of describePlan(p)) say(line);
-    say(writeEnabled
-      ? `Nothing has been sent. To go ahead, type ${CONFIRM} in the box and press Write to the instrument.`
-      : "Nothing has been sent, and writing is turned off in this copy of the program.");
-  } catch (e) {
-    if (!(e instanceof WriteRefused)) throw e;
-    say(`Not possible: ${e.message}`);
-  }
-}
-
-async function doWrite(p, { expectUnchanged }) {
-  const open = () => openUnit(host, unit);
-  say("Switching the unit into firmware-update mode…");
-  const plain = await changeMode(open, 2);
-  const dfu = new DfuWriter(plain.t);
-  let res, last = "";
-  try {
-    res = await executeWrite(dfu, p, p.backup.data, {
-      confirm: $("phrase").value, expectUnchanged,
-      onProgress: ({ phase, done, total }) => {
-        const tenth = Math.floor((done * 10) / total), key = `${phase}${tenth}`;
-        if (key !== last) { last = key; say(`${{ check: "Checking the unit against the backup", write: "Writing", verify: "Reading back" }[phase]}: ${tenth * 10} percent.`); }
-      },
-    });
-  } finally {
-    await dfu.close();
-    say("Switching the unit back to normal mode…");
-    await changeMode(open, 0);
-  }
-  return res;
-}
-
-async function write() {
-  if (!currentPlan || !(await needUnit())) return;
-  const p = currentPlan;
-  const res = await doWrite(p, { expectUnchanged: true }).catch((e) => { if (e instanceof WriteRefused) { say(`Nothing was written: ${e.message}`); return null; } throw e; });
-  $("phrase").value = "";
-  if (!res) { syncWriteButtons(); return; }
-  currentPlan = null;
-  if (res.ok) {
-    say(`Written and verified: ${res.blocksSent} blocks read back identical to what was sent.`);
-    if (res.tail.checked) say(res.tail.unchanged
-      ? "The block just past the file is unchanged, so the unit erased only the blocks it was given (4 KiB at a time)."
-      : "The block just past the file changed: the unit erases in larger pieces than 4 KiB. The song itself was written correctly, but this needs a look before more writes.");
-    say("Disconnect and reconnect the instrument, then try the song on it.");
-  } else {
-    failedPlan = p;
-    say(`The write FAILED at the ${res.stage} step: ${res.reason}. ${res.blocksSent} of ${res.blocks} blocks had been sent.`);
-    say("The slot may now hold the start of the new song over the rest of an old one, which will not play properly. Use Put the old contents back (type the phrase again) to restore it from the backup.");
-  }
-  syncWriteButtons();
-}
-
-async function restore() {
-  if (!failedPlan || !(await needUnit())) return;
-  const p = { ...(await planRestore(failedPlan, failedPlan.backup.data)), backup: failedPlan.backup };
-  const res = await doWrite(p, { expectUnchanged: false }).catch((e) => { if (e instanceof WriteRefused) { say(`Nothing was written: ${e.message}`); return null; } throw e; });
-  $("phrase").value = "";
-  if (res?.ok) { failedPlan = null; say("The old contents are back and read back identical to the backup."); }
-  else if (res) say(`Restoring FAILED at the ${res.stage} step: ${res.reason}. Keep the backup file safe and do not write anything else.`);
-  syncWriteButtons();
 }
 
 async function extract() {
@@ -235,14 +347,17 @@ async function extract() {
   }
   say(`${saved} file${saved === 1 ? "" : "s"} saved in the Extracted folder of ${await libraryRoot(host)}. These are copies of what is on your unit: keep them in your own library.`);
 }
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
-
 $("extract").addEventListener("click", () => run(extract));
-$("plan").addEventListener("click", () => run(plan));
-$("write").addEventListener("click", () => run(write));
+$("read-unit").addEventListener("click", () => run(readUnit));
+$("rescan").addEventListener("click", () => run(rescan));
+$("cancel").addEventListener("click", () => { stage?.cancel(); for (const s of picks.values()) s.value = ""; renderStaged(); say("Changes cancelled. Nothing was sent."); });
+$("sync").addEventListener("click", () => run(sync));
 $("restore").addEventListener("click", () => run(restore));
 
 $("find").addEventListener("click", () => run(find));
 $("check").addEventListener("click", () => run(check));
 $("info").addEventListener("click", () => run(info));
 $("backup").addEventListener("click", () => run(backup));
+
+renderStaged();
+await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

@@ -7,15 +7,17 @@ const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
 const SAFE_PATH = /^(Backups|Extracted)\/[A-Za-z0-9 ._-]+$/;
+const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups"]);
+const READ_PATH = /^(Songs|Instruments|Extracted|Backups)\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
-// Same write policy as the native host (Router.cs): off unless the program was started with --allow-write; only the
+// Same write policy as the native host (Router.cs): on unless the program was started with --read-only; only the
 // guitar; only blocks 0x50..0x7FF (everything below 0x50000 is boot code, identification, firmware and information).
-export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = false } = {}) {
+export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {} } = {}) {
   const open = new Map();
   const pids = new Map();
-  const files = new Map();
+  const files = new Map(Object.entries(library)); // path ("Songs/x.pjs") -> bytes
   let next = 1;
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
@@ -40,7 +42,7 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       return null;
     },
     "usb.download": async ({ handle, block, b64 }) => {
-      if (!allowWrite) throw new Refused("this copy of the program was started without write access");
+      if (!allowWrite) throw new Refused("this copy of the program was started read-only");
       const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       if (data.length > 4096) throw new Refused("more than 4096 bytes in one block");
       if (pids.get(handle) !== 0x000b) throw new Refused("writing is only enabled for the guitar");
@@ -60,6 +62,17 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       merged.set(old); merged.set(chunk, old.length);
       files.set(path, merged);
       return null;
+    },
+    "fs.list": async ({ dir }) => {
+      if (!READ_DIRS.has(dir)) throw new Refused(`folder ${dir} is not allowed`);
+      return [...files].filter(([p]) => p.startsWith(dir + "/")).map(([p, d]) => ({ name: p.slice(dir.length + 1), size: d.length }));
+    },
+    "fs.read": async ({ path, offset = 0, length }) => {
+      if (!READ_PATH.test(path) || path.includes("..")) throw new Refused(`path ${path} is not allowed`);
+      const d = files.get(path);
+      if (!d) throw new Refused("no such file");
+      if (!(length > 0) || length > 1024 * 1024) throw new Refused("length must be 1 to 1048576");
+      return toB64(d.subarray(offset, offset + length));
     },
     "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); pids.delete(handle); if (t) await t.close(); return null; },
   };

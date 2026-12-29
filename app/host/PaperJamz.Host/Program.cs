@@ -12,11 +12,11 @@ static class Program
     static void Main(string[] args)
     {
         string root = Path.GetFullPath(AppContext.BaseDirectory);
-        // Writing to the unit is off unless this flag is given: "dotnet run -- --allow-write". Even then the page must
-        // show a fresh backup and ask for a typed confirmation before it sends anything.
-        bool allowWrite = args.Contains("--allow-write");
+        // The page may write songs and the instrument to a guitar (and nothing else). "dotnet run -- --read-only"
+        // turns that off for a session in which nothing must be sent to a unit.
+        bool allowWrite = !args.Contains("--read-only");
         var router = new Router(UsbBackends.ForThisPlatform(), allowWrite);
-        if (allowWrite) Console.WriteLine("WRITE ACCESS IS ON: the page may write songs and the instrument to the guitar after you confirm in the page.");
+        if (!allowWrite) Console.WriteLine("READ-ONLY: the page cannot send anything to the unit.");
         using var server = new StaticServer(root);
         string address = $"http://127.0.0.1:{server.Port}/ui/index.html";
         Console.WriteLine($"showing {address}");

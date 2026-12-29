@@ -1,7 +1,7 @@
 namespace PaperJamz.Host.Usb;
 
 /// <summary>One open unit. The DFU class requests the original app uses, plus Download, which the router only passes on
-/// when the program was started with --allow-write.</summary>
+/// unless the program was started with --read-only.</summary>
 public interface IUsbDevice : IDisposable
 {
     /// <summary>Device to host class request (bmRequestType 0xA1, wIndex 0).</summary>

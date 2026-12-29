@@ -37,8 +37,8 @@ showed a blank window and was dropped). Send me the build or run errors.
 | `usb.find()`, `usb.open(id)` | list and open units (VID 0x1A88, PID 0x000A/B/C) |
 | `transport.controlIn(request, value, length)` | DFU class request, device to host (0xA1, wIndex 0) |
 | `transport.controlOut(request, value)` | DFU class request, host to device, no data. The host **refuses 1 (DNLOAD)** as well; the page code also refuses it |
-| `usb.download` | DFU DNLOAD, **refused unless the program was started with `--allow-write`**; then only for the guitar and only blocks 0x50..0x7FF (data) or 0x50..0x800 (the empty closing block). Boot, the unit's ID, the firmware banks and the information block, everything below 0x50000, can never be written through the host |
-| `fs.root`, `fs.append` | the library folder's path; add bytes to a new file under `Backups/` or `Extracted/` (never overwrites). More file calls come with the library |
+| `usb.download` | DFU DNLOAD, on by default and **refused when the program was started with `--read-only`**; only for the guitar and only blocks 0x50..0x7FF (data) or 0x50..0x800 (the empty closing block). Boot, the unit's ID, the firmware banks and the information block, everything below 0x50000, can never be written through the host |
+| `fs.root`, `fs.append`, `fs.list`, `fs.read` | the library folder's path; add bytes to a new file under `Backups/` or `Extracted/` (never overwrites); list and read (never change) files in `Songs/`, `Instruments/`, `Extracted/` and `Backups/`, at most 1 MiB per read |
 | `ffmpeg.decode(path)` | run `ffmpeg -i path -ac 1 -ar 18750 -f s16le -` and stream the samples |
 | `driver.status()`, `driver.install()` | check for the WinUSB driver; install it from the user's own installer (needs admin once) |
 
@@ -83,8 +83,10 @@ identical, and the guitar played the new sounds) and a stock song write into a s
 One unit, one firmware (older than 1.02, blank information block); other units may differ. The tests run it against a simulated
 NOR-flash unit (erase to 0xFF, program clears bits).
 
-* The page can plan a write at any time; the host refuses to send one unless it was started with
-  `dotnet run -- --allow-write`, and the page then wants the exact phrase `WRITE MY UNIT` typed each time.
+* Writing is on by default, with no typed phrase: like the original, you line songs and sounds up and press Sync. Start the
+  program with `dotnet run -- --read-only` to make the host refuse every write for a session. What stays regardless: the
+  host only writes to the guitar, only inside the instrument and song areas, the first Sync of a session makes a backup of
+  the whole flash, every block is read back, and drums and the microphone are refused until their layouts are confirmed.
 * Targets are named regions only: song slots 1 to 3 (0x170000, 0x3A0000, 0x5D0000) and the instrument (0x50000, up to
   0x120000 bytes). The flash is 8 MiB.
 * A complete 8 MiB backup is required; the region it holds must look as expected (a `PJSG` or `PJIG` header), and just before
@@ -101,6 +103,23 @@ NOR-flash unit (erase to 0xFF, program clears bits).
   it was given; the leftover data seen after every song in the real backup suggests exactly that.
 * First real test, when you say go: write song slot 2 or 3 with its own bytes from the backup (the plan says "no change"),
   then a different song.
+
+## The page: slots, sounds, library, Sync
+
+Modelled on the original's staging: choosing something only lines it up ("Changes waiting"), Cancel forgets it, Sync sends it.
+
+* **Library:** `core/library.js` lists `.pjs` and `.pji` files in `Songs`, `Instruments` and `Extracted` of the library folder,
+  reading only the first 8 KiB of each for title, artist and kind. The same song in two folders is listed once.
+* **Slots and sounds:** one picker per region of the unit's layout (`core/layout.js`): three song slots and, for a guitar, one
+  sound; for drums the layout has three kits (**inferred, never read from a drum unit, writes refused**). Each picker is a
+  plain select with its label created right before it; a library item can also be dragged onto a slot as a mouse shortcut.
+  Each picker offers only files that fit it (song or sound, and the unit's own file type).
+* **What is on the unit:** on Find, and after a Sync, the first block of each region is read (a few blocks, not a backup)
+  and shown as "Song slot 2: "Title" by Artist", "empty" or "an unfinished write".
+* **Staging checks** (`core/stage.js`): file kind and type, sound size against its region, song against the end of the flash, long
+  songs over slots that already have a change waiting. **Sync** (`core/sync.js`) plans every change against a working copy of
+  the backup, sends nothing if any cannot be planned, then writes them in one firmware-update session.
+* If a change fails, the page says which one and what was written before it, and shows "Put the old contents back".
 
 ## Getting songs and the instrument out of a backup
 

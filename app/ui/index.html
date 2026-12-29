@@ -31,29 +31,29 @@
       <p><button id="extract" type="button" aria-describedby="extract-note">Save what is in the backup as files</button>
         <span id="extract-note">Writes a .pjs file for each song and a .pji file for the instrument into the Extracted folder of your library, named from the titles inside them. Nothing is sent to the unit.</span></p>
     </section>
-    <section aria-labelledby="write-h">
-      <h2 id="write-h">Put a song or instrument on the instrument</h2>
-      <p id="write-status"></p>
-      <p><label for="file">Song or instrument file (.pjs or .pji)</label>
-        <input id="file" type="file" accept=".pjs,.pji"></p>
-      <p><label for="target">Put it in</label>
-        <select id="target">
-          <option value="song:0">Song slot 1</option>
-          <option value="song:1">Song slot 2</option>
-          <option value="song:2">Song slot 3</option>
-          <option value="instrument:0">The instrument</option>
-        </select></p>
-      <p><label for="bkfile">Saved backup to check against (optional)</label>
-        <input id="bkfile" type="file" accept=".bin" aria-describedby="bkfile-note">
-        <span id="bkfile-note">Leave empty to use the backup made in this session. A write needs a complete backup of the instrument.</span></p>
-      <p><button id="plan" type="button" aria-describedby="plan-note">Plan the write</button>
-        <span id="plan-note">Shows what would happen. Nothing is sent to the unit.</span></p>
-      <p><label for="phrase">Type WRITE MY UNIT to allow the write</label>
-        <input id="phrase" type="text" autocomplete="off" spellcheck="false"></p>
-      <p><button id="write" type="button" disabled aria-describedby="write-note">Write to the instrument</button>
-        <span id="write-note">Replaces what is in the chosen place. The result is read back and compared.</span></p>
-      <p><button id="restore" type="button" disabled aria-describedby="restore-note">Put the old contents back</button>
-        <span id="restore-note">Only after a write failed: writes the blocks it touched back from the backup. It asks for the same typed phrase.</span></p>
+    <section aria-labelledby="songs-h">
+      <h2 id="songs-h">Songs and sounds</h2>
+      <p id="songs-note">Find your instrument first. Choosing a song or sound only lines it up: nothing is sent until you press Sync.</p>
+      <p><button id="read-unit" type="button" aria-describedby="read-note">Read what is on the instrument</button>
+        <span id="read-note">Looks at the start of each slot. Nothing is written.</span></p>
+      <p><button id="rescan" type="button" aria-describedby="rescan-note">Look in my library again</button>
+        <span id="rescan-note">Reads the Songs, Instruments and Extracted folders of your Paper Jamz library.</span></p>
+      <p id="library-note"></p>
+      <h3 id="slots-h">Memory slots</h3>
+      <ol id="slotlist" aria-labelledby="slots-h"></ol>
+      <h3 id="voices-h">Sounds</h3>
+      <div id="voices" role="group" aria-labelledby="voices-h"></div>
+      <h3 id="liblist-h">My library</h3>
+      <p id="liblist-note">You can also drag a song or sound from here onto a slot or sound above.</p>
+      <ul id="liblist" aria-labelledby="liblist-h"></ul>
+      <h3 id="staged-h">Changes waiting</h3>
+      <ul id="staged" aria-labelledby="staged-h"></ul>
+      <p><button id="cancel" type="button" aria-describedby="cancel-note">Cancel changes</button>
+        <span id="cancel-note">Forgets everything lined up. Nothing is sent.</span></p>
+      <p><button id="sync" type="button" disabled aria-describedby="sync-note">Sync my instrument</button>
+        <span id="sync-note">Sends the changes above. Each one is read back and compared. The first time, it makes a backup of the whole instrument.</span></p>
+      <p><button id="restore" type="button" hidden aria-describedby="restore-note">Put the old contents back</button>
+        <span id="restore-note">Only shown after a write failed: writes back what it overwrote, from the backup.</span></p>
     </section>
     <section aria-labelledby="out-h">
       <h2 id="out-h">Results</h2>

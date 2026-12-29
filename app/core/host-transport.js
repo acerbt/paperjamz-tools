@@ -17,7 +17,7 @@ export async function openUnit(host, { vid, pid }) {
     async controlOut(request, value = 0) {
       await host.call("usb.controlOut", { handle, request, value });
     },
-    // Only core/writer.js calls this, and the host refuses it unless the program was started with --allow-write.
+    // Only core/writer.js calls this, and the host refuses it when the program was started with --read-only.
     async download(block, data) {
       await host.call("usb.download", { handle, block, b64: toB64(data) });
     },

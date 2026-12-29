@@ -1,16 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { FakeUnit } from "../core/fake-unit.js";
+import { createFakeHost } from "../core/fake-host.js";
+import { installDom, UI_IDS } from "./dom.js";
+import { makeFlash, makeSong } from "./helpers.js";
 
-function el() { const l = {}; return { children: [], disabled: false, textContent: "", value: "", files: [], addEventListener(t, f) { (l[t] ??= []).push(f); }, fire(t) { return Promise.all((l[t] ?? []).map((f) => f())); }, click() { return this.fire("click"); }, replaceChildren() { this.children = []; }, append(c) { this.children.push(c); } }; }
-const ids = ["find", "check", "info", "backup", "where", "result", "write-status", "file", "target", "bkfile", "plan", "phrase", "write", "restore", "exfile", "extract"];
-const els = Object.fromEntries(ids.map((i) => [i, el()]));
-globalThis.document = { getElementById: (i) => els[i], createElement: () => ({ textContent: "" }) };
+const els = installDom(UI_IDS);
+const unit = new FakeUnit({ state: 0, image: makeFlash() });
+globalThis.__pjSimulatedHost = createFakeHost({ units: [unit], allowWrite: false, library: { "Songs/Fresh.pjs": makeSong({ title: "Fresh" }) } });
 await import("../ui/app.js");
 
-test("by default writing is off and the write button stays disabled even with the phrase typed", async () => {
-  assert.match(els["write-status"].textContent, /Writing is turned off.*--allow-write/);
-  els.phrase.value = "WRITE MY UNIT";
-  await els.phrase.fire("input");
-  assert.equal(els.write.disabled, true);
-  assert.equal(els.restore.disabled, true);
+test("a read-only copy lines changes up but never enables Sync", async () => {
+  await els.find.click();
+  const sel = els.slotlist.children[1].children.find((c) => c.tag === "select");
+  sel.value = "Songs/Fresh.pjs";
+  await sel.fire("change");
+  assert.equal(els.sync.disabled, true);
+  assert.equal(unit.log.filter((l) => l[0] === 0x21 && l[1] === 1).length, 0);
 });

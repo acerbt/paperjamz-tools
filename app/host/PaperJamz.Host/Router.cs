@@ -6,8 +6,8 @@ namespace PaperJamz.Host;
 /// <summary>
 /// The page asks, the host does. One JSON message in ({id, method, params}), one out ({id, result} or {id, error}).
 /// The calls and their limits match core/fake-host.js, which the tests exercise. Unless the program was started with
-/// --allow-write, the host refuses anything that could write to a unit: only the read and mode-change requests the
-/// original app uses are allowed. With --allow-write, usb.download (DFU DNLOAD) also works, and only for the guitar and
+/// --read-only, the host refuses anything that could write to a unit: only the read and mode-change requests the
+/// original app uses are allowed. Unless the program is started with --read-only, usb.download (DFU DNLOAD) also works, and only for the guitar and
 /// only for blocks 0x50..0x7FF: boot code, the unit's identification, the firmware banks and the information block
 /// (everything below 0x50000) can never be written through this host.
 /// </summary>
@@ -23,7 +23,7 @@ public sealed class Router
     readonly Dictionary<int, int> pids = new();
     int nextHandle = 1;
 
-    public Router(IUsbBackend usb, bool allowWrite = false) { this.usb = usb; this.allowWrite = allowWrite; }
+    public Router(IUsbBackend usb, bool allowWrite = true) { this.usb = usb; this.allowWrite = allowWrite; }
 
     public string Handle(string message)
     {
@@ -76,7 +76,7 @@ public sealed class Router
             }
             case "usb.download":
             {
-                if (!allowWrite) throw new RefusedException("this copy of the program was started without write access");
+                if (!allowWrite) throw new RefusedException("this copy of the program was started read-only");
                 int h = p.GetProperty("handle").GetInt32();
                 int block = p.GetProperty("block").GetInt32();
                 byte[] data = Convert.FromBase64String(p.GetProperty("b64").GetString() ?? "");
@@ -89,6 +89,11 @@ public sealed class Router
             }
             case "fs.root":
                 return new { path = Library.Root };
+            case "fs.list":
+                return Library.List(p.GetProperty("dir").GetString() ?? "");
+            case "fs.read":
+                return Convert.ToBase64String(Library.Read(p.GetProperty("path").GetString() ?? "",
+                    p.TryGetProperty("offset", out var off) ? off.GetInt64() : 0, p.GetProperty("length").GetInt32()));
             case "fs.append":
             {
                 byte[] data = Convert.FromBase64String(p.GetProperty("b64").GetString() ?? "");
