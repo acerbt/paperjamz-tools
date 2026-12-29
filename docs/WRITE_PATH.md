@@ -29,7 +29,7 @@ unit by us.**
 
 ## Not yet understood
 
-1. In `writeBlock_` the first block is built differently: after reading it, the code fills a buffer with 0xFF and copies
+1. **(Answered, see FIRMWARE_UPDATE.md: it is the "Interrupted Sync!" placeholder, and the real first block is sent last.)** In `writeBlock_` the first block is built differently: after reading it, the code fills a buffer with 0xFF and copies
    a 0xFE3-byte constant that starts with the bytes `PJSD 01 00 01 00 14 00 00 00 68 00 00 00 58 00 00 00`, then patches
    four bytes. It looks like the "empty slot" header, but how it is chosen is unread.
 2. `set_song` / `set_songs` and `SyncDeviceOp::run`: the order (all songs, then instruments?), any index or table
