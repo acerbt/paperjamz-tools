@@ -37,12 +37,19 @@ showed a blank window and was dropped). Send me the build or run errors.
 | `usb.find()`, `usb.open(id)` | list and open units (VID 0x1A88, PID 0x000A/B/C) |
 | `transport.controlIn(request, value, length)` | DFU class request, device to host (0xA1, wIndex 0) |
 | `transport.controlOut(request, value)` | DFU class request, host to device, no data. The host **refuses 1 (DNLOAD)** as well; the page code also refuses it |
-| `fs.*` | read, write, list inside the library folder and any folder the user picks (not written yet) |
+| `fs.root`, `fs.append` | the library folder's path; add bytes to a new file under `Backups/` (never overwrites). More file calls come with the library |
 | `ffmpeg.decode(path)` | run `ffmpeg -i path -ac 1 -ar 18750 -f s16le -` and stream the samples |
 | `driver.status()`, `driver.install()` | check for the WinUSB driver; install it from the user's own installer (needs admin once) |
 
 Writing to a unit is a separate module and a separate host permission, added only after a full backup flow exists, the
 write path is understood (`docs/WRITE_PATH.md`) and you say go.
+
+## Backups
+
+The page can back up the whole flash (read only): it reads 0x000000 to 0x7FFFFF twice, saves only if both reads are
+identical, and writes `Backups/backup-<time>.bin` and a `.txt` with the size and SHA-256 in the library folder. The size
+of 8 MiB is inferred; if the unit stops answering earlier the file is saved as `-INCOMPLETE` with the address where it
+stopped. A backup contains the unit's identification string: keep it out of repositories and out of messages.
 
 ## Decisions so far
 

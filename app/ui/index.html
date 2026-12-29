@@ -18,6 +18,11 @@
       <p><button id="info" type="button" aria-describedby="info-note">Read device information</button>
         <span id="info-note">Switches the unit into firmware-update mode to read it, then back. Nothing is written.</span></p>
     </section>
+    <section aria-labelledby="backup-h">
+      <h2 id="backup-h">Back up</h2>
+      <p><button id="backup" type="button" aria-describedby="backup-note">Back up everything on the instrument</button>
+        <span id="backup-note">Reads all of the unit's memory twice and saves it only if both reads match. Nothing is written to the unit. It takes a few minutes. The backup contains the unit's own identification, so keep it to yourself.</span></p>
+    </section>
     <section aria-labelledby="out-h">
       <h2 id="out-h">Results</h2>
       <div id="result" role="log" aria-live="polite" tabindex="-1"></div>

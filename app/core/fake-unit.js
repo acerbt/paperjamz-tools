@@ -6,7 +6,7 @@ import { crc32 } from "./crc32.js";
 export class UsbError extends Error { constructor(m) { super(m); this.name = "UsbError"; } }
 
 export function makeImage() {
-  const img = new Uint8Array(0x80000).fill(0xff);
+  const img = new Uint8Array(0x800000).fill(0xff);   // 8 MiB, like the real flash is believed to be
   for (let i = 0; i < 0x1000; i++) img[0x1000 + i] = i & 0xff;
   img.fill(0, 0x2000, 0x3000);
   const info = new Uint8Array(0x1000);

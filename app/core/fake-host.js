@@ -6,10 +6,13 @@ const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s 
 const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
+const SAFE_PATH = /^Backups\/[A-Za-z0-9 ._-]+$/;
+
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
 export function createFakeHost({ units = [new FakeUnit({ state: 0 })] } = {}) {
   const open = new Map();
+  const files = new Map();
   let next = 1;
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
@@ -32,10 +35,21 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })] } = {}) {
       await get(handle).controlOut(request, value);
       return null;
     },
+    "fs.root": async () => ({ path: "(simulated library folder)" }),
+    "fs.append": async ({ path, b64, truncate }) => {
+      if (!SAFE_PATH.test(path) || path.includes("..")) throw new Refused(`path ${path} is not allowed`);
+      if (truncate && files.has(path)) throw new Refused("file exists; backups are never overwritten");
+      const chunk = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const old = truncate ? new Uint8Array(0) : files.get(path) ?? new Uint8Array(0);
+      const merged = new Uint8Array(old.length + chunk.length);
+      merged.set(old); merged.set(chunk, old.length);
+      files.set(path, merged);
+      return null;
+    },
     "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); if (t) await t.close(); return null; },
   };
   return {
-    units,
+    units, files,
     async call(method, params = {}) {
       const fn = methods[method];
       if (!fn) throw new Refused(`unknown host call ${method}`);

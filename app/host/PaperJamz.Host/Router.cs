@@ -67,6 +67,14 @@ public sealed class Router
                 Device(p).ControlOut((byte)request, (ushort)p.GetProperty("value").GetInt32());
                 return null;
             }
+            case "fs.root":
+                return new { path = Library.Root };
+            case "fs.append":
+            {
+                byte[] data = Convert.FromBase64String(p.GetProperty("b64").GetString() ?? "");
+                Library.Append(p.GetProperty("path").GetString() ?? "", data, p.GetProperty("truncate").GetBoolean());
+                return null;
+            }
             case "usb.close":
             {
                 int h = p.GetProperty("handle").GetInt32();
@@ -86,6 +94,10 @@ public sealed class Router
 
     static string Reply(int id, object? result) => JsonSerializer.Serialize(new { id, result });
     static string Error(int id, string name, string message) => JsonSerializer.Serialize(new { id, error = new { name, message } });
+}
 
-    sealed class RefusedException : Exception { public RefusedException(string m) : base(m) { } }
+/// <summary>The page asked for something the host never does (a download, a path outside Backups, an unknown call).</summary>
+public sealed class RefusedException : Exception
+{
+    public RefusedException(string message) : base(message) { }
 }
