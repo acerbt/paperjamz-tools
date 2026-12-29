@@ -12,8 +12,8 @@ been run by us.** The song and instrument writes that use the same `writeBlock_`
 3. Then the stream is rewound and the **real first block is sent last** (the commit), then a zero-length DNLOAD ends it.
    So an interrupted write leaves a slot that holds the "Interrupted Sync!" song (or, for a firmware bank, a bank whose
    CRC-32 fails), never a new header over a half-written body.
-Our JavaScript writer (core/writer.js) sends the real first block first. It worked on the guitar, but it is less safe on
-interruption than the original's order: see the plan below.
+Our JavaScript writer (core/writer.js) now follows this order with its own minimal placeholder (core/placeholder.js, title
+"Interrupted write"). The hardware-confirmed writes used the earlier order (real first block first); the new order is simulator-tested only.
 
 ## `Device::checkFirmware(path, force)`  **[read in code]**
 Called by `UpdateFirmwareOp::run` with `<song signature>.pjf` (so `PJSG.pjf` for a guitar) from the firmware folder.
@@ -40,8 +40,7 @@ No signature check was seen in this path; the DSA signature belongs to the appli
   DFU code is outside 0x10000..0x3FFFF), so a failed write should be recoverable by writing again. Not tested.
 
 ## Plan (nothing below touches a unit until you say go)
-1. Make `core/writer.js` follow the original's order (placeholder first, real first block last). The placeholder is either
-   built by us (a minimal valid song titled "Interrupted write") or read from the user's own installer; the original's 4 KB
+1. **Done (simulator):** `core/writer.js` follows the original's order. The placeholder is built by us; the original's 4 KB
    constant is WowWee's data and does not go in the repository.
 2. Add a firmware planner against the simulated unit: only banks 3 to 5 (0x10000 to 0x3FFFF), only a `.pjf` whose device
    code matches the unit, section CRCs checked before sending, a full backup first, the original's order and repair rule,

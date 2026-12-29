@@ -93,14 +93,17 @@ test("rewriting a slot with its own bytes succeeds, verifies and leaves the flas
   const seen = new Set();
   const r = await executeWrite(dfu, p, backup, { confirm: CONFIRM, sleep: nosleep, onProgress: (e) => seen.add(e.phase) });
   assert.equal(r.ok, true, JSON.stringify(r));
-  assert.equal(r.blocksSent, p.blocks);
+  assert.equal(r.blocksSent, p.blocks + 1, "every block plus the placeholder send");
   assert.deepEqual(r.tail, { checked: true, unchanged: true });
   assert.deepEqual([...seen].sort(), ["check", "verify", "write"]);
   assert.equal(await sha256Hex(unit.image), await sha256Hex(backup), "nothing changed anywhere");
   const sent = downloads(unit);
-  assert.equal(sent.length, p.blocks + 1, "one per block plus the closing one");
+  assert.equal(sent.length, p.blocks + 2, "every block, the first one twice, plus the closing one");
   assert.equal(sent.at(-1)[4], 0, "the last transfer has no data");
-  assert.deepEqual(sent.slice(0, -1).map((l) => l[2]), Array.from({ length: p.blocks }, (_, i) => 0x3a0 + i));
+  assert.deepEqual(sent.slice(0, -1).map((l) => l[2]),
+    [0x3a0, ...Array.from({ length: p.blocks - 1 }, (_, i) => 0x3a1 + i), 0x3a0],
+    "placeholder in the first block, the rest in order, the real first block last");
+  assert.equal(r.committed, true);
   assert.equal(unit.state, 2, "the unit is back in dfuIDLE");
 });
 
@@ -156,7 +159,11 @@ test("a block the unit rejects stops the write and the slot can be restored from
   const r = await executeWrite(dfu, p, backup, { confirm: CONFIRM, sleep: nosleep });
   assert.equal(r.ok, false);
   assert.equal(r.stage, "write");
-  assert.equal(r.blocksSent, 1, "the first block was accepted, the second was not");
+  assert.equal(r.blocksSent, 1, "the placeholder was accepted, the second block was not");
+  assert.equal(r.committed, false);
+  const now = inspect(unit.image.subarray(0x170000, 0x170000 + 0x230000));
+  assert.equal(now.title, "Interrupted write", "the slot holds the placeholder, not a new header over an old body");
+  assert.ok(now.ok);
   assert.match(r.reason, /DFU status is not ok/);
   assert.equal(unit.state, 2, "the unit was brought back to dfuIDLE");
   assert.notDeepEqual(unit.image, backup);
@@ -264,4 +271,33 @@ test("writing into a slot that an earlier song runs into is refused, so no song 
   assert.deepEqual(again.covers, [0]);
   assert.equal(again.replaces.title, "Marathon");
   assert.deepEqual(again.alsoReplaces, [], "the new, short song covers only its own slot");
+});
+
+// ------------------------------------------------------------------ the placeholder
+test("the placeholder is a valid, silent, clearly named song that fits in the first block", async () => {
+  const { makePlaceholder, makePlaceholderSong, PLACEHOLDER_TITLE } = await import("../core/placeholder.js");
+  const song = makePlaceholderSong();
+  const i = inspect(song);
+  assert.ok(i.ok, i.problems.join());
+  assert.equal(i.title, PLACEHOLDER_TITLE);
+  assert.equal(i.declaredSize, song.length, "records its own size correctly");
+  assert.equal(i.streams.length, 1);
+  assert.equal(i.tracks.length, 1);
+  assert.ok(i.streams[0].end <= song.length);
+  const block = makePlaceholder("song");
+  assert.equal(block.length, 4096);
+  assert.deepEqual(block.subarray(0, song.length), song);
+  assert.ok(block.subarray(song.length).every((b) => b === 0xff));
+  assert.ok(makePlaceholder("instrument").every((b) => b === 0xff), "an instrument slot is left blank until the commit");
+});
+
+test("an interrupted write leaves the placeholder in the slot and the rest of the flash alone", async () => {
+  const { unit, backup, dfu } = await rig({ failBlock: 0x3a2 });
+  const p = await planWrite({ bytes: makeSong({ title: "Never Finished", audioBytes: 30000 }), backup, kind: "song", index: 1 });
+  const r = await executeWrite(dfu, p, backup, { confirm: CONFIRM, sleep: nosleep });
+  assert.equal(r.ok, false);
+  assert.equal(r.committed, false);
+  assert.equal(inspect(unit.image.subarray(0x3a0000, 0x3a0000 + 0x230000)).title, "Interrupted write");
+  assert.deepEqual(unit.image.subarray(0x5d0000), backup.subarray(0x5d0000));
+  assert.deepEqual(unit.image.subarray(0, 0x3a0000), backup.subarray(0, 0x3a0000));
 });

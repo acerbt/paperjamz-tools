@@ -8,11 +8,14 @@
 //     still match that backup in every block about to be replaced (read again right before writing);
 //   * the writer needs the exact confirmation phrase and a write-capable connection (DfuWriter);
 //   * every block is read back after the write and compared; a mismatch is reported, never ignored.
-// A write that fails part-way leaves a slot holding a new header over old data: say so plainly and offer planRestore.
+// Order, as in the original's writeBlock_: a placeholder goes to the slot's first block, then the other blocks in order,
+// then the real first block last (the commit), then an empty closing block. A write that fails before the commit leaves the
+// placeholder ("Interrupted write") in the slot, not a new header over old data; planRestore puts the backup's blocks back.
 import { Dfu, DfuError, BLOCK } from "./dfu.js";
 import { readRange, sha256Hex } from "./backup.js";
 import { GUITAR, findRegion, songSlotsCovered } from "./layout.js";
 import { inspect, extentOf } from "./pjfile.js";
+import { makePlaceholder } from "./placeholder.js";
 
 export const CONFIRM = "WRITE MY UNIT";
 const DNLOAD = 1;
@@ -93,7 +96,7 @@ export async function planWrite({ layout = GUITAR, kind, index = 0, bytes, backu
   }
   return {
     kind, index, region, label: region.label, addr: region.start, length: bytes.length, blocks, firstBlock, lastBlock,
-    closingBlock: lastBlock + 1, padded, sha256: await sha256Hex(bytes),
+    closingBlock: lastBlock + 1, placeholder: makePlaceholder(kind), padded, sha256: await sha256Hex(bytes),
     incoming: { title: info.title, artist: info.artist },
     replaces: current.ok ? { title: current.title, artist: current.artist } : null,
     covers, alsoReplaces, changedBlocks, noChange: changedBlocks === 0,
@@ -110,7 +113,7 @@ export function describePlan(p) {
   for (const o of p.alsoReplaces ?? []) {
     lines.push(`The song is long enough to run on into ${o.label}, so it also overwrites ${o.title ? `"${o.title}"` : "what is there"}. Choosing ${o.label} afterwards plays this song again from its start.`);
   }
-  lines.push(`That is ${p.blocks} blocks of 4096 bytes starting at 0x${p.addr.toString(16)} (blocks ${p.firstBlock} to ${p.lastBlock}), the last one padded with 0xFF, then an empty closing block ${p.closingBlock}.`);
+  lines.push(`That is ${p.blocks} blocks of 4096 bytes starting at 0x${p.addr.toString(16)} (blocks ${p.firstBlock} to ${p.lastBlock}), the last one padded with 0xFF. Block ${p.firstBlock} first gets a placeholder, the real first block goes last so an interrupted write cannot leave a half-new song, then an empty closing block ${p.closingBlock} ends it.`);
   lines.push(p.noChange
     ? "Every block is identical to what the backup holds, so this write should change nothing (a safe first test)."
     : `${p.changedBlocks} of those blocks differ from what the backup holds.`);
@@ -186,27 +189,33 @@ export async function executeWrite(dfu, plan, backup, { confirm, expectUnchanged
     if (at >= 0) refuse(`The unit no longer matches the backup (first difference at 0x${(from + at).toString(16)}). Make a new backup first.`);
   }
 
+  // The original's order: placeholder in the first block, the rest in order, the real first block last.
+  const sends = [[plan.firstBlock, plan.placeholder ?? plan.padded.subarray(0, BLOCK)]];
+  for (let i = 1; i < plan.blocks; i++) sends.push([plan.firstBlock + i, plan.padded.subarray(i * BLOCK, (i + 1) * BLOCK)]);
+  sends.push([plan.firstBlock, plan.padded.subarray(0, BLOCK)]);
+
   let sent = 0;
   try {
-    for (let i = 0; i < plan.blocks; i++) {
-      await dfu.download(plan.firstBlock + i, plan.padded.subarray(i * BLOCK, (i + 1) * BLOCK));
+    for (const [block, data] of sends) {
+      await dfu.download(block, data);
       await settle(dfu, sleep);
       sent++;
-      onProgress({ phase: "write", done: sent, total: plan.blocks });
+      onProgress({ phase: "write", done: sent, total: sends.length });
     }
     await dfu.download(plan.closingBlock, new Uint8Array(0)); // zero length: the download is over
     await settle(dfu, sleep);
     await toIdle(dfu, { sleep });
   } catch (e) {
     try { await toIdle(dfu, { sleep }); } catch { /* report the first problem */ }
-    return { ok: false, stage: "write", reason: e.message, blocksSent: sent, blocks: plan.blocks };
+    // Before the last send the slot holds the placeholder; after it, the real data (only the closing step failed).
+    return { ok: false, stage: "write", reason: e.message, blocksSent: sent, blocks: sends.length, committed: sent >= sends.length };
   }
 
   // Read everything back and compare, then look at the block past the file.
   const back = await readRange(dfu, plan.addr, plan.addr + plan.blocks * BLOCK, (done, total) => onProgress({ phase: "verify", done, total }));
   if (!back.complete) {
     try { await toIdle(dfu, { sleep }); } catch { /* ignore */ }
-    return { ok: false, stage: "verify", reason: `could not read the data back: ${back.error}`, blocksSent: sent, blocks: plan.blocks };
+    return { ok: false, stage: "verify", reason: `could not read the data back: ${back.error}`, blocksSent: sent, blocks: sends.length, committed: true };
   }
   const bad = firstMismatch(back.data, plan.padded);
   let tail = { checked: false };
@@ -216,7 +225,7 @@ export async function executeWrite(dfu, plan, backup, { confirm, expectUnchanged
   }
   await toIdle(dfu, { sleep });
   if (bad >= 0) {
-    return { ok: false, stage: "verify", reason: `what the unit holds differs from what was sent, first at 0x${(plan.addr + bad).toString(16)}`, blocksSent: sent, blocks: plan.blocks, tail };
+    return { ok: false, stage: "verify", reason: `what the unit holds differs from what was sent, first at 0x${(plan.addr + bad).toString(16)}`, blocksSent: sent, blocks: sends.length, committed: true, tail };
   }
-  return { ok: true, blocksSent: sent, blocks: plan.blocks, verified: true, tail };
+  return { ok: true, blocksSent: sent, blocks: sends.length, committed: true, verified: true, tail };
 }

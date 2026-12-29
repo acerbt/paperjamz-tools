@@ -89,8 +89,10 @@ NOR-flash unit (erase to 0xFF, program clears bits).
   0x120000 bytes). The flash is 8 MiB.
 * A complete 8 MiB backup is required; the region it holds must look as expected (a `PJSG` or `PJIG` header), and just before
   writing the unit is read again and must still match the backup in every block about to be replaced.
-* The write sends 4096-byte blocks (last padded with 0xFF), reads status after each, ends with an empty closing block, then
-  reads everything back and compares. A failure stops at once and offers to put the old blocks back from the backup.
+* The write follows the original's order: a placeholder song ("Interrupted write", our own minimal one) goes into the slot's first
+  block, then the other 4096-byte blocks (last padded with 0xFF), then the real first block last as the commit, then an empty
+  closing block; status is read after each send. It then reads everything back and compares. (The order change is tested in the
+  simulator only; the instrument and song writes confirmed on hardware used the older order, real first block first.) A failure stops at once and offers to put the old blocks back from the backup.
 * **Songs may be longer than their slot** (a slot is about four minutes; the original has no length check). A long song
   covers the slots after it and destroys what starts there; choosing a covered slot plays the long song again from its
   start. Writing into a slot is refused if an earlier song runs into it, because that would cut the earlier song in half. A
