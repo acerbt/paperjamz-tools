@@ -348,7 +348,7 @@ manufacturing-side or instrument-side. Nothing was written to any device.
 * The boot region 0..0x7FFF is scrambled the same way (same lane-0/16 period-8 pattern) and agrees with the 0x20000 slot at 965 of 8,192 words, with 0x10000 and 0x30000 at 0.
   So the key ignores address bit 17 and uses bit 16.
 * The transform is stateless across words: after the first changed word (66), 10,039 of the 16,314 later words are unchanged between v1.01 and v1.02. No chaining or running state.
-* 0..0x7FFF is the only unscrambled-looking region: nothing. 0x8000 holds a small plain record (`PJPI`, 0x100, 0x4000 at 0x8000, and one word at 0x8100), then blank
+* Nothing unscrambled-looking holds code. 0x8000 holds a small plain record (`PJPI`, 0x100, 0x4000 at 0x8000, and one word at 0x8100), then blank
   to 0xBFFF; 0x9000 to 0xBFFF and 0xD000 to 0xFFFF are blank. No CRC-32 of the boot region was found at 0x7FFC. All 192 KiB of banks and 32 KiB of boot have
   entropy 7.93 to 7.96 bits per byte; there is no readable island that could hold a decoder.
 
