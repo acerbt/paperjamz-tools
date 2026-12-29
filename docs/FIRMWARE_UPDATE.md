@@ -208,3 +208,47 @@ No decoded bytes yet. The next experiments that can still move things, none of w
 * Consequently the next thing that could work is a **search over structured models** against the padding words, using the facts above (word-mixing, lane 0 and 16
   unmixed, key independent of bank and index bit 10): small Feistel networks with a position-derived round key and lane-0-preserving round
   functions. The search space is large and I have not run it.
+
+## Round 4: the key is a small table indexed by a few address bits (scripts `tools/fw/t6` to `t13`) **[measured unless marked]**
+
+**This replaces the Round 3 conclusions that the word is "mixed as a unit" and that Feistel or ARX models are the next step.**
+Those conclusions came from comparing two *versions* of code, where the plaintext differs everywhere, so full avalanche there says
+nothing about the cipher. Inside one image, the data say the opposite.
+
+1. **Which index bits the key uses** (`t6`, `t8`). Over every pair of word positions in guitar bank 3's tail (words 5125..16379), the 817 equal-word
+   pairs and about 2400 pairs within Hamming distance 5 *always* differ only in word-index bits {4, 5, 6, 9, 10, 11, 12}
+   and are *never* separated by a flip of bits {0, 1, 2, 3, 7, 8, 13} (zero equal pairs for each of those single flips, in all
+   images). So the key at a word depends on index bits **{0,1,2,3,7,8,13} only: 128 classes**. Bit 13 is the highest bit a 64 KiB bank can show;
+   bits 14 and above are untested (the boot image is only 36 KiB, and bank-to-bank equality says nothing about them).
+2. **The cipher does not mix within a class** (`t9`, `t10`, `t7`). Inside a class there are 591,641 word pairs; 589 of them differ in exactly one
+   bit (lanes 5, 6, 11, 12, 21, 22, 23, 26, 27, 28, 29), 460 in two bits and 342 in three, where chance gives 0.02, 0.2 and 2.2.
+   Across classes, 0 of 62.7 million pairs differ in one bit. A strong mixing cipher cannot keep near-duplicate plaintext close, so
+   **Feistel, TEA/XTEA, ARX and multiplicative models are ruled out for this data** (for words in these classes). What remains is
+   `stored = L(plain) XOR K[class]` with L linear (the identity or a bit permutation) and K an arbitrary table.
+3. **Key differences between classes are recoverable** (`t13`). If the same plaintext word occurs 2 to 4 times in every class, the XOR of
+   stored words from classes a and b repeats n_a x n_b times at the value K[a] XOR K[b]. That is what the data show: the most frequent
+   XOR for a class pair repeats 4, 6, 8, 9, 12 or 16 times in 6,592 of 8,128 class pairs (the histogram is the product table of 2, 3 and 4),
+   and **40,084 of 223,112 supported triangles close exactly (K[a]^K[b], K[b]^K[c], K[a]^K[c]); chance is about zero**. Taking class 31 as pivot gives
+   relative keys for 109 of 128 classes. The decoded tail then has lanes 0 and 16 equal to 1.00 for every word (previously period 8 only), the
+   word 0x3e57ae5f 265 times (with one-bit variants 13 times) and every other word looks random. The table is not an affine function of the class bits (no
+   repeated K[c]^K[c^bit]).
+   The recovered keys are derived key material for a *copy of the user's own unit*; they are **not** in the repo. `t13` regenerates them
+   (it writes `/tmp/keytable_pivot.npy`).
+4. **What is still undetermined.** (a) The global XOR constant: the keys are known only relative to the pivot, so the decoded words are `plain XOR C`
+   with C unknown. If the repeated word is the padding 0x00000000, C = 0x3e57ae5f; if 0xFFFFFFFF, C = 0xC1A851A0. Both fit lanes 0 and 16 (constant 0 or 1).
+   (b) The other ~9,400 words of the tail decode to random-looking words, and decoding the code regions with the same table leaves every lane except 0 at 50%.
+   So after this layer there is either a second layer (compressed or otherwise coded code) or an unskewed plaintext. **I have not recovered readable code or
+   data; the first layer is identified, and the plaintext under it is not.** (c) The 19 classes without support (no repeated word in common) and bit 14 and above.
+   (d) Whether L is the identity: lane 27 and the others single-bit leakage suggests few lanes are permuted, but a permutation of lanes inside the same
+   groups would not show in these counts.
+5. **Why version diffs looked like avalanche:** XOR with the same key cancels, so version differences are plaintext differences; the code plaintext has
+   no skewed lanes (all 0.50 except lane 0), so differences are dense, and zero single-half changes means changed words change entirely. That points
+   to code that is compressed or already coded, not to a mixing cipher.
+
+### What can and cannot be identified now
+* **Done from ciphertext only:** the key's address bits, the number of key states (at most 128 for bits 0 to 13), all relative key differences for 109 classes, the existence of a repeated plaintext word.
+* **Needs a crib:** the global constant C (one guess to check: pad is 0x00000000 or 0xFFFFFFFF; a second independent check is the unit's blank 0x40000 block or any plain region
+  of the same flash read through the same transform), L (is it the identity), and the 19 missing classes.
+* **Next experiment (offline):** decode the *boot area and bank 1/2/3 code* with the table for both C candidates, then check for a vector table or
+  a recognisable instruction mix; if the plaintext is compressed, test the decoded stream against LZ-family headers and entropy by region.
+  Also extend the recovery to the 19 missing classes by pairing against classes that share a repeated non-pad word.
