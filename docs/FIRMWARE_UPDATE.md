@@ -361,3 +361,14 @@ manufacturing-side or instrument-side. Nothing was written to any device.
   address bits 4, 5, 6, 9, 10, 11, 12 and 15 and 17. A software decoder with a table could look the same.
 * **Direct write unchanged by the DFU bootloader is not proven.** The evidence is indirect (same stored form, CRC over it). Proof needs a read-back after a real update from a known package. That needs your explicit go and is not requested here.
 * What would separate H2 from H3 without plaintext: the instruction-fetch path cannot be seen from flash dumps. It would need the chip identity (internal ROM or flash-controller features) or a timing observation.
+
+## Round 8: a drum unit's flash against `pjsd.pjf` v1.00 (`tools/fw/t19_drum_dump_vs_pjf.py`) **[measured]**
+
+One drum unit, whole 8 MiB backup (read twice, identical): flash banks 0x20000 and 0x30000 are **byte-identical** to the v1.00 package
+payloads for banks 4 and 5 (built 2011-04-10). All three firmware banks (0x10000, 0x20000, 0x30000) pass their CRC-32 trailer.
+The information block at 0x40000 (blank on the guitar) holds 56 bytes: a `PJPU` record with the version string "1.00" and the build string
+"20110410_045136z", i.e. fields that exist only in the `.pjf` section headers, not in the payload. So this unit has been through
+the update path, and the stored bank bytes equal the package bytes exactly. That is direct evidence that the update leaves the payload unchanged
+(it does not separate the DFU bootloader from the host, and it cannot show how the processor reads the stored form).
+Bank 3 (0x10000) is not in the drum package, so it is factory data; it shares 72% of its words with the guitar's bank 3.
+The guitar unit, with a blank information block, still holds its factory banks.
