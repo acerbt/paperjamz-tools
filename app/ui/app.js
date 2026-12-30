@@ -9,6 +9,7 @@ import { scanLibrary, readLibraryFile, readContents, describeSlot } from "../cor
 import { layoutForPid } from "../core/layout.js";
 import { Stage } from "../core/stage.js";
 import { runSync, runRestore } from "../core/sync.js";
+import { runFirmware, runFirmwareRestore, planFirmware, describeFirmwarePlan, DRUM_PID } from "../core/firmware.js";
 
 const host = createHost();
 const $ = (id) => document.getElementById(id);
@@ -26,8 +27,8 @@ function say(text, { clear = false } = {}) {
 }
 
 function busy(on) {
-  for (const id of ["find", "check", "info", "backup", "extract", "read-unit", "rescan", "cancel", "sync", "restore"]) $(id).disabled = on;
-  if (!on) syncState();
+  for (const id of ["find", "check", "info", "backup", "extract", "read-unit", "rescan", "cancel", "sync", "restore", "fw-go", "fw-restore"]) $(id).disabled = on;
+  if (!on) { syncState(); fwState(); }
 }
 
 async function run(fn) {
@@ -122,6 +123,11 @@ async function backup() {
 let sessionBackup = null;   // { data, sha256, from }: always the unit as we last knew it
 let writeEnabled = false;
 try { writeEnabled = (await host.call("host.info")).writeEnabled === true; } catch { /* the host says nothing: no writing */ }
+
+let firmwareEnabled = false;
+try { firmwareEnabled = (await host.call("host.info")).firmwareWrite === true; } catch { /* no firmware writing */ }
+let fwFailed = null;        // a firmware bank write that failed part-way
+let fwFiles = [];           // .pjf files in the Firmware folder: [{ name, size }]
 
 let layout = null;          // the layout of the connected unit
 let stage = null;           // what is lined up
@@ -277,6 +283,7 @@ function useUnit() {
   stage = layout ? new Stage(layout) : null;
   contents = []; failed = null;
   buildPickers(); renderStaged();
+  fwFailed = null; refreshFirmware().catch(() => {});
   if (layout && !layout.writable) say(`Writing to ${layout.name.replace(/ \(.*\)/, "")} is not turned on yet, because its layout has not been checked on a real unit. You can still read it and back it up.`);
 }
 
@@ -317,6 +324,60 @@ async function restore() {
   syncState();
 }
 
+// ---------------------------------------------------------------- firmware (drums, off unless the host allows it)
+async function refreshFirmware() {
+  fwFiles = [];
+  if (firmwareEnabled && unit?.pid === DRUM_PID) {
+    try { fwFiles = (await host.call("fs.list", { dir: "Firmware" })).filter((f) => /\.pjf$/i.test(f.name)); } catch { /* no folder yet */ }
+  }
+  const sel = $("fw-file");
+  sel.replaceChildren(option("", fwFiles.length ? "Choose a firmware file" : "No .pjf files in the Firmware folder"));
+  for (const f of fwFiles) sel.append(option(f.name, `${f.name} (${f.size} bytes)`));
+  fwState();
+}
+
+function fwState() {
+  $("fw-section").hidden = !(firmwareEnabled && unit?.pid === DRUM_PID);
+  $("fw-go").disabled = !($("fw-sure").checked && $("fw-file").value);
+  $("fw-restore").hidden = !fwFailed;
+}
+
+async function reflash() {
+  const name = $("fw-file").value;
+  if (!name || !$("fw-sure").checked || !(await needUnit())) return;
+  if (unit.pid !== DRUM_PID) { say("Firmware writing is only available for the drums."); return; }
+  const size = fwFiles.find((f) => f.name === name)?.size;
+  const pjfBytes = await readLibraryFile(host, `Firmware/${name}`, size);
+  if (!sessionBackup) {
+    say("Making a backup of the whole instrument first. It takes a few minutes, and happens once per session.");
+    await backup();
+    if (!sessionBackup) { say("The backup was not complete, so nothing was written."); return; }
+  }
+  try {
+    for (const line of describeFirmwarePlan(await planFirmware({ pjfBytes, pid: unit.pid, backup: sessionBackup.data }))) say(line);
+  } catch (e) { say(`Nothing was written: ${e.message}`); return; }
+  const res = await runFirmware({ host, unit, pjfBytes, backup: sessionBackup.data, onSay: (t) => say(t) });
+  if (res.image) sessionBackup = { data: res.image, sha256: await sha256Hex(res.image), from: "as last written in this session" };
+  if (res.refused) { say(`Nothing was written: ${res.refused}`); return; }
+  if (res.ok) {
+    $("fw-sure").checked = false;
+    say(`Done: ${res.done.join(" and ")} written and read back identical. Turn the drums off and on again.`);
+    return;
+  }
+  fwFailed = res.failed;
+  say(`${cap(fwFailed.label)} could not be written (${fwFailed.stage} step): ${fwFailed.reason}.` + (res.done.length ? ` Written before that: ${res.done.join(", ")}.` : ""));
+  say(fwFailed.committed
+    ? "The new bank was written but could not be read back correctly. Use Put the old firmware back, or write the same file again."
+    : "That bank now holds an unfinished write. Use Put the old firmware back, or write the same file again. Do not turn the unit off meanwhile.");
+}
+
+async function reflashRestore() {
+  if (!fwFailed || !(await needUnit())) return;
+  const res = await runFirmwareRestore({ host, unit, failed: fwFailed, onSay: (t) => say(t) });
+  if (res.ok) { fwFailed = null; say("The old firmware bank is back and reads back identical to the backup."); }
+  else say(`Putting the old firmware back FAILED at the ${res.stage} step: ${res.reason}. Keep your backup file safe.`);
+}
+
 async function chosenBackup(inputId) {
   const f = $(inputId).files?.[0];
   if (f) {
@@ -353,6 +414,10 @@ $("rescan").addEventListener("click", () => run(rescan));
 $("cancel").addEventListener("click", () => { stage?.cancel(); for (const s of picks.values()) s.value = ""; renderStaged(); say("Changes cancelled. Nothing was sent."); });
 $("sync").addEventListener("click", () => run(sync));
 $("restore").addEventListener("click", () => run(restore));
+$("fw-go").addEventListener("click", () => run(reflash));
+$("fw-restore").addEventListener("click", () => run(reflashRestore));
+$("fw-sure").addEventListener("change", fwState);
+$("fw-file").addEventListener("change", fwState);
 
 $("find").addEventListener("click", () => run(find));
 $("check").addEventListener("click", () => run(check));

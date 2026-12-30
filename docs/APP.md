@@ -129,3 +129,16 @@ characters dropped, equal names numbered). Songs without a recorded size are cut
 up to 4 bytes. A slot covered by an earlier long song, or an empty one, is listed with the reason and not saved. The files are
 copies of what is on the user's unit (stock instrument and songs are WowWee's content): they stay in the user's library and
 never go in the repository. Checked on a real backup: the stock instrument "Superchunk" and all three songs come out.
+
+## Drum firmware rewrite (advanced, off by default, hardware-untested)
+
+Start the host with `--allow-firmware-write` (it still honours `--read-only`, which wins). Only then does the page show
+a "Firmware" section, and only for a drum unit (PID 0x000C). Put the `.pjf` in the `Firmware` folder of your library.
+
+- The host allows `usb.download` for drums only in blocks 0x20 to 0x3F (banks 4 and 5, 0x20000 to 0x3FFFF) plus the
+  empty closing block 0x40. Boot code, the unit-ID page, bank 3 and the info block (0x40000) are unreachable.
+- `app/core/firmware.js` checks device code "C", each section's start address and CRC-32 trailer, requires a full
+  8 MiB backup that still matches the unit, writes bank 4 (blank first block, rest, real first block, closing block),
+  reads it back, then does bank 5. A failure offers "Put the old firmware back" from the backup.
+- Writing the package already on the unit (drums v1.00) leaves the flash bytes unchanged: it is a test of the write path.
+- Tested only against the simulator (`app/test/firmware.test.js`). Never run on a real unit.

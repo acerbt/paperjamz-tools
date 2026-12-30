@@ -19,11 +19,12 @@ public sealed class Router
 
     readonly IUsbBackend usb;
     readonly bool allowWrite;
+    readonly bool allowFirmware;
     readonly Dictionary<int, IUsbDevice> open = new();
     readonly Dictionary<int, int> pids = new();
     int nextHandle = 1;
 
-    public Router(IUsbBackend usb, bool allowWrite = true) { this.usb = usb; this.allowWrite = allowWrite; }
+    public Router(IUsbBackend usb, bool allowWrite = true, bool allowFirmware = false) { this.usb = usb; this.allowWrite = allowWrite; this.allowFirmware = allowFirmware && allowWrite; }
 
     public string Handle(string message)
     {
@@ -47,7 +48,7 @@ public sealed class Router
         switch (method)
         {
             case "host.info":
-                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0", writeEnabled = allowWrite };
+                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0", writeEnabled = allowWrite, firmwareWrite = allowFirmware };
             case "usb.list":
                 return usb.List().Select(u => new { vid = u.Vid, pid = u.Pid, name = u.Name }).ToArray();
             case "usb.open":
@@ -81,8 +82,18 @@ public sealed class Router
                 int block = p.GetProperty("block").GetInt32();
                 byte[] data = Convert.FromBase64String(p.GetProperty("b64").GetString() ?? "");
                 if (data.Length > 4096) throw new RefusedException("more than 4096 bytes in one block");
-                if (!pids.TryGetValue(h, out int pid) || pid != 0x000B) throw new RefusedException("writing is only enabled for the guitar");
-                bool inRange = block >= 0x50 && block <= 0x800 && (data.Length == 0 || block < 0x800);
+                if (!pids.TryGetValue(h, out int pid)) throw new RefusedException("no such handle");
+                bool inRange;
+                if (pid == 0x000C && allowFirmware)
+                {
+                    // Drum firmware banks 4 and 5 only (0x20000 to 0x3FFFF); the empty closing block may sit just past a bank.
+                    inRange = block >= 0x20 && block <= 0x40 && (data.Length == 0 || block < 0x40);
+                }
+                else
+                {
+                    if (pid != 0x000B) throw new RefusedException("writing is only enabled for the guitar");
+                    inRange = block >= 0x50 && block <= 0x800 && (data.Length == 0 || block < 0x800);
+                }
                 if (!inRange) throw new RefusedException($"block {block} is outside the part of the flash that may be written");
                 Device(p).Download((ushort)block, data);
                 return null;

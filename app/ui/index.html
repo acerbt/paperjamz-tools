@@ -55,6 +55,18 @@
       <p><button id="restore" type="button" hidden aria-describedby="restore-note">Put the old contents back</button>
         <span id="restore-note">Only shown after a write failed: writes back what it overwrote, from the backup.</span></p>
     </section>
+    <section id="fw-section" aria-labelledby="fw-h" hidden>
+      <h2 id="fw-h">Firmware (advanced, drums only)</h2>
+      <p id="fw-warning">This rewrites the drums' two firmware banks from a firmware file. A failure part-way can leave a unit that does not start. It makes a backup of the whole instrument first, writes bank 4 and reads it back before it touches bank 5, and never writes the boot code, the unit's identification or bank 3. Not tested on real hardware.</p>
+      <p><label for="fw-file">Firmware file (from the Firmware folder of your library)</label>
+        <select id="fw-file"></select></p>
+      <p><label for="fw-sure">I understand this can leave the unit unable to start</label>
+        <input id="fw-sure" type="checkbox"></p>
+      <p><button id="fw-go" type="button" disabled aria-describedby="fw-go-note">Rewrite the drums' firmware</button>
+        <span id="fw-go-note">Needs the box above ticked and a firmware file chosen.</span></p>
+      <p><button id="fw-restore" type="button" hidden aria-describedby="fw-restore-note">Put the old firmware back</button>
+        <span id="fw-restore-note">Only shown after a firmware write failed: writes back the bank it overwrote, from the backup.</span></p>
+    </section>
     <section aria-labelledby="out-h">
       <h2 id="out-h">Results</h2>
       <div id="result" role="log" aria-live="polite" tabindex="-1"></div>

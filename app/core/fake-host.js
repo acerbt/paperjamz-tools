@@ -7,22 +7,22 @@ const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
 const SAFE_PATH = /^(Backups|Extracted)\/[A-Za-z0-9 ._-]+$/;
-const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups"]);
-const READ_PATH = /^(Songs|Instruments|Extracted|Backups)\/[A-Za-z0-9 ._-]+$/;
+const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups", "Firmware"]);
+const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware)\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
 // Same write policy as the native host (Router.cs): on unless the program was started with --read-only; only the
 // guitar; only blocks 0x50..0x7FF (everything below 0x50000 is boot code, identification, firmware and information).
-export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {} } = {}) {
+export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {}, allowFirmware = false, pid = 0x000b } = {}) {
   const open = new Map();
   const pids = new Map();
   const files = new Map(Object.entries(library)); // path ("Songs/x.pjs") -> bytes
   let next = 1;
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
-    "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite }),
-    "usb.list": async () => units.map(() => ({ vid: 0x1a88, pid: 0x000b, name: "Paper Jamz Pro guitar (simulated)" })),
+    "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite, firmwareWrite: allowFirmware }),
+    "usb.list": async () => units.map(() => ({ vid: 0x1a88, pid, name: `Paper Jamz Pro ${pid === 0x000c ? "drums" : "guitar"} (simulated)` })),
     "usb.open": async ({ vid, pid }) => {
       if (vid !== 0x1a88) throw new UsbError("device not present");
       const t = await units[0].open();
@@ -45,9 +45,17 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       if (!allowWrite) throw new Refused("this copy of the program was started read-only");
       const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       if (data.length > 4096) throw new Refused("more than 4096 bytes in one block");
-      if (pids.get(handle) !== 0x000b) throw new Refused("writing is only enabled for the guitar");
-      if (!Number.isInteger(block) || block < 0x50 || block > 0x800 || (data.length > 0 && block >= 0x800)) {
-        throw new Refused(`block ${block} is outside the part of the flash that may be written`);
+      const hpid = pids.get(handle);
+      if (hpid === 0x000c && allowFirmware) {
+        // Drum firmware banks 4 and 5 only (0x20000 to 0x3FFFF); the empty closing block may be the one just past a bank.
+        if (!Number.isInteger(block) || block < 0x20 || block > 0x40 || (data.length > 0 && block >= 0x40)) {
+          throw new Refused(`block ${block} is outside the part of the flash that may be written`);
+        }
+      } else {
+        if (hpid !== 0x000b) throw new Refused("writing is only enabled for the guitar");
+        if (!Number.isInteger(block) || block < 0x50 || block > 0x800 || (data.length > 0 && block >= 0x800)) {
+          throw new Refused(`block ${block} is outside the part of the flash that may be written`);
+        }
       }
       await get(handle).download(block, data);
       return null;

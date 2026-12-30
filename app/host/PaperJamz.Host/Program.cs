@@ -15,8 +15,11 @@ static class Program
         // The page may write songs and the instrument to a guitar (and nothing else). "dotnet run -- --read-only"
         // turns that off for a session in which nothing must be sent to a unit.
         bool allowWrite = !args.Contains("--read-only");
-        var router = new Router(UsbBackends.ForThisPlatform(), allowWrite);
+        // Off unless asked for: lets the page rewrite firmware banks 4 and 5 of a drum unit (and nothing else).
+        bool allowFirmware = args.Contains("--allow-firmware-write");
+        var router = new Router(UsbBackends.ForThisPlatform(), allowWrite, allowFirmware);
         if (!allowWrite) Console.WriteLine("READ-ONLY: the page cannot send anything to the unit.");
+        else if (allowFirmware) Console.WriteLine("FIRMWARE WRITING IS ON for drum units (banks 4 and 5 only).");
         using var server = new StaticServer(root);
         string address = $"http://127.0.0.1:{server.Port}/ui/index.html";
         Console.WriteLine($"showing {address}");

@@ -27,7 +27,7 @@ export function installDom(ids) {
 }
 
 export const UI_IDS = ["find", "check", "info", "backup", "where", "result", "exfile", "extract", "songs-note", "read-unit", "rescan", "library-note",
-  "slotlist", "voices", "liblist", "staged", "cancel", "sync", "restore"];
+  "slotlist", "voices", "liblist", "staged", "cancel", "sync", "restore", "fw-section", "fw-file", "fw-sure", "fw-go", "fw-restore"];
 
 // Flatten an element's text, children included.
 export const textOf = (e) => (e.children?.length ? e.children.map(textOf).join("") : e.textContent ?? "");
