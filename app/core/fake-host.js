@@ -88,13 +88,14 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       if (!allowNet) throw new Refused("this copy of the program was started with --offline");
       let u;
       try { u = new URL(url); } catch { throw new Refused("that address is not one the program may fetch"); }
-      if (u.protocol !== "https:" || !["wowwee.pjp.assets.s3.amazonaws.com", "cdn.paperjamzpro.com"].includes(u.hostname) || u.port || u.search || u.hash ||
-          !/^\/songs\/[A-Za-z0-9_.-]+\.zip$/.test(u.pathname)) throw new Refused("that address is not one the program may fetch");
+      const cdn = u.hostname === "cdn.paperjamzpro.com" && /^\/songs\/[A-Za-z0-9_.-]+\.zip$/.test(u.pathname);
+      const s3 = /^s3([.-][a-z0-9-]+)?\.amazonaws\.com$/i.test(u.hostname) && /^\/wowwee\.pjp\.assets\/songs\/[A-Za-z0-9_.-]+\.zip$/.test(u.pathname);
+      if (u.protocol !== "https:" || u.port || u.search || u.hash || !(cdn || s3)) throw new Refused("that address is not one the program may fetch");
       const name = u.pathname.slice(u.pathname.lastIndexOf("/") + 1);
       if (dest !== `Charts/${name}`) throw new Refused("the file must be saved in the Charts folder under the name in the address");
       const r = network[url];
       if (!r || r.error) return { ok: false, status: 0, error: `could not connect: ${r?.error ?? "no such host"}` };
-      if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? `redirected${r.location ? " to " + r.location : ""} (not followed)` : r.reason ?? "" };
+      if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? `redirected${r.location ? " to " + new URL(r.location).hostname : ""} (not followed here)` : r.reason ?? "", location: r.location ?? "" };
       const d = r.body ?? new Uint8Array(0);
       if (d.length > 50 * 1024 * 1024) return { ok: false, status: r.status, error: "the answer is over the 52428800 byte limit" };
       if (d.length < 22 || d[0] !== 0x50 || d[1] !== 0x4b) return { ok: false, status: r.status, error: `the answer (${d.length} bytes) is not a zip file, so it was not saved` };

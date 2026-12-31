@@ -155,10 +155,10 @@ instrument ticked), and pages through the whole list 25 at a time. It uses no ne
 ## Fetching a chart zip
 
 Each catalog result has a button that fetches that song's chart zip. Only the host touches the network (`net.download`, `host/Net.cs`,
-mirrored by `core/fake-host.js`): HTTPS only; only `wowwee.pjp.assets.s3.amazonaws.com` and `cdn.paperjamzpro.com`; only
+mirrored by `core/fake-host.js`): HTTPS only; only `s3.amazonaws.com` (and regional `s3.<region>.amazonaws.com`) under `/wowwee.pjp.assets/songs/`, plus `cdn.paperjamzpro.com`; only
 `/songs/NAME.zip` with no query; redirects are reported and not followed; at most 50 MB; never overwrites a file; the answer must
 begin with `PK` or it is not saved. The file goes to the `Charts` folder of the library, never into the repository. The page
-(`core/charts.js`) tries the S3 address first (the old catalog's `http://cdn...` link rewritten) and then the old host over HTTPS,
+(`core/charts.js`) tries the path-style S3 address first (the bucket name has dots, so the `bucket.s3.amazonaws.com` form always fails the certificate check; a regional redirect is followed once) and then the old host over HTTPS,
 and **reports every attempt and its outcome**: 403 (this bucket gives 403 for both "gone" and "not shared"), 404, redirects,
 connection errors, timeouts. After a successful save it lists the zip's files (`core/zip.js`, central directory only, nothing
 unpacked), which will show what the zips contain. `dotnet run -- --offline` turns the call off. Whether any zip still exists on the

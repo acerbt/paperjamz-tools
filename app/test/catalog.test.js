@@ -105,7 +105,7 @@ test("a result's button fetches its chart and says what happened, success or fai
   const { createFakeHost } = await import("../core/fake-host.js");
   const said = [];
   const NAME = "1e5fd89f_8e50_491a_a0c1_20ad7482002e_20110531_203013z.zip";
-  const host = createFakeHost({ network: { [`https://wowwee.pjp.assets.s3.amazonaws.com/songs/${NAME}`]: { status: 403 }, [`https://cdn.paperjamzpro.com/songs/${NAME}`]: { error: "name not resolved" } } });
+  const host = createFakeHost({ network: { [`https://s3.amazonaws.com/wowwee.pjp.assets/songs/${NAME}`]: { status: 403 }, [`https://cdn.paperjamzpro.com/songs/${NAME}`]: { error: "name not resolved" } } });
   const raw = { songs: [{ id: "1", title: "Stuck Like Glue", artist: "Sugarland", ms: 247618, g: true, d: true, m: true, lang: "en", x: false, link: `http://cdn.paperjamzpro.com/songs/${NAME}` }] };
   initCatalog({ $: (i) => els[i], host, say: (t) => said.push(t), load: async () => raw });
   await els["cat-search"].click();
@@ -113,7 +113,7 @@ test("a result's button fetches its chart and says what happened, success or fai
   const btn = li.children.find((c) => c.tag === "button");
   assert.match(btn.textContent, /Download chart for Stuck Like Glue by Sugarland/);
   await btn.click();
-  assert.ok(said.some((t) => /wowwee\.pjp\.assets\.s3\.amazonaws\.com.*403/.test(t)));
+  assert.ok(said.some((t) => /s3\.amazonaws\.com.*403/.test(t)));
   assert.ok(said.some((t) => /could not connect: name not resolved/.test(t)));
   assert.ok(said.some((t) => /No chart for Stuck Like Glue: every address failed\. Nothing was saved\./.test(t)));
 });
