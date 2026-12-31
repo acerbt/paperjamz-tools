@@ -93,7 +93,12 @@ async function backup() {
   const open = () => openUnit(host, unit);
   say("Switching the unit into firmware-update mode to read it…");
   const dfu = await changeMode(open, 2);
-  let result;
+  let result, left = false;
+  const leave = async () => {
+    say("Switching the unit back to normal mode…");
+    try { await leaveDfu(open); left = true; }
+    catch (e) { say(`The unit did not come back to normal mode: ${e.message}. Unplug it, take the batteries out for 30 seconds, and plug it in again.`); }
+  };
   try {
     let lastTenth = -1;
     result = await backupFlash(dfu, {
@@ -102,11 +107,13 @@ async function backup() {
         if (tenth !== lastTenth) { lastTenth = tenth; say(`Read ${pass} of ${passes}: ${tenth * 10} percent.`); }
       },
     });
-  } finally {
-    await dfu.close();
-    say("Switching the unit back to normal mode…");
-    await leaveDfu(open);
+  } catch (e) {
+    await dfu.close().catch(() => {});
+    await leave();
+    throw e;
   }
+  await dfu.close().catch(() => {});
+  // Save before leaving DFU mode: a unit that does not answer the switch must not cost us a finished backup.
   if (result.ok) sessionBackup = { data: result.data, sha256: result.sha256, from: "made in this session" };
   const name = `backup-${stamp()}${result.ok ? "" : "-INCOMPLETE"}`;
   await saveFile(host, `Backups/${name}.bin`, result.data);
@@ -116,7 +123,9 @@ async function backup() {
   say(result.ok
     ? `Backup complete and verified: ${result.size} bytes, two reads identical. SHA-256 ${result.sha256}.`
     : `The backup is INCOMPLETE: ${result.reason}. What was read (${result.size} bytes) was saved so we can see how much the unit holds.`);
-  say(`Saved as ${name}.bin in the Backups folder of ${where}. The unit is back in normal mode.`);
+  say(`Saved as ${name}.bin in the Backups folder of ${where}.`);
+  await leave();
+  if (left) say("The unit is back in normal mode.");
 }
 
 // ---------------------------------------------------------------- songs and sounds: line up changes, then Sync
