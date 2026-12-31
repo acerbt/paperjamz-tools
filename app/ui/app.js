@@ -434,6 +434,6 @@ $("check").addEventListener("click", () => run(check));
 $("info").addEventListener("click", () => run(info));
 $("backup").addEventListener("click", () => run(backup));
 
-initCatalog({ $ });
+initCatalog({ $, host, say: (t) => say(t) });
 renderStaged();
 await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

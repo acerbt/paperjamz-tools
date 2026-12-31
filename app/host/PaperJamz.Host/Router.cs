@@ -20,11 +20,12 @@ public sealed class Router
     readonly IUsbBackend usb;
     readonly bool allowWrite;
     readonly bool allowFirmware;
+    readonly bool allowNet;
     readonly Dictionary<int, IUsbDevice> open = new();
     readonly Dictionary<int, int> pids = new();
     int nextHandle = 1;
 
-    public Router(IUsbBackend usb, bool allowWrite = true, bool allowFirmware = false) { this.usb = usb; this.allowWrite = allowWrite; this.allowFirmware = allowFirmware && allowWrite; }
+    public Router(IUsbBackend usb, bool allowWrite = true, bool allowFirmware = false, bool allowNet = true) { this.usb = usb; this.allowWrite = allowWrite; this.allowFirmware = allowFirmware && allowWrite; this.allowNet = allowNet; }
 
     public string Handle(string message)
     {
@@ -48,7 +49,7 @@ public sealed class Router
         switch (method)
         {
             case "host.info":
-                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0", writeEnabled = allowWrite, firmwareWrite = allowFirmware };
+                return new { platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "other", version = "0", writeEnabled = allowWrite, firmwareWrite = allowFirmware, networkEnabled = allowNet };
             case "usb.list":
                 return usb.List().Select(u => new { vid = u.Vid, pid = u.Pid, name = u.Name }).ToArray();
             case "usb.open":
@@ -111,6 +112,9 @@ public sealed class Router
                 Library.Append(p.GetProperty("path").GetString() ?? "", data, p.GetProperty("truncate").GetBoolean());
                 return null;
             }
+            case "net.download":
+                if (!allowNet) throw new RefusedException("this copy of the program was started with --offline");
+                return Net.Download(p.GetProperty("url").GetString() ?? "", p.GetProperty("dest").GetString() ?? "");
             case "usb.close":
             {
                 int h = p.GetProperty("handle").GetInt32();

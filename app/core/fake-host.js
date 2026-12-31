@@ -6,22 +6,22 @@ const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s 
 const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
-const SAFE_PATH = /^(Backups|Extracted)\/[A-Za-z0-9 ._-]+$/;
-const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups", "Firmware"]);
-const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware)\/[A-Za-z0-9 ._-]+$/;
+const SAFE_PATH = /^(Backups|Extracted|Charts)\/[A-Za-z0-9 ._-]+$/;
+const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups", "Firmware", "Charts"]);
+const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware|Charts)\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
 // Same write policy as the native host (Router.cs): on unless the program was started with --read-only; only the
 // guitar; only blocks 0x50..0x7FF (everything below 0x50000 is boot code, identification, firmware and information).
-export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {}, allowFirmware = false, pid = 0x000b } = {}) {
+export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {}, allowFirmware = false, pid = 0x000b, allowNet = true, network = {} } = {}) {
   const open = new Map();
   const pids = new Map();
   const files = new Map(Object.entries(library)); // path ("Songs/x.pjs") -> bytes
   let next = 1;
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
-    "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite, firmwareWrite: allowFirmware }),
+    "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite, firmwareWrite: allowFirmware, networkEnabled: allowNet }),
     "usb.list": async () => units.map(() => ({ vid: 0x1a88, pid, name: `Paper Jamz Pro ${pid === 0x000c ? "drums" : "guitar"} (simulated)` })),
     "usb.open": async ({ vid, pid }) => {
       if (vid !== 0x1a88) throw new UsbError("device not present");
@@ -81,6 +81,27 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       if (!d) throw new Refused("no such file");
       if (!(length > 0) || length > 1024 * 1024) throw new Refused("length must be 1 to 1048576");
       return toB64(d.subarray(offset, offset + length));
+    },
+    // The same limits as Net.cs. `network` maps an address to { status, body (Uint8Array), location } or { error }; anything not
+    // listed behaves like an unreachable host. Redirects are reported, never followed.
+    "net.download": async ({ url, dest }) => {
+      if (!allowNet) throw new Refused("this copy of the program was started with --offline");
+      let u;
+      try { u = new URL(url); } catch { throw new Refused("that address is not one the program may fetch"); }
+      if (u.protocol !== "https:" || !["wowwee.pjp.assets.s3.amazonaws.com", "cdn.paperjamzpro.com"].includes(u.hostname) || u.port || u.search || u.hash ||
+          !/^\/songs\/[A-Za-z0-9_.-]+\.zip$/.test(u.pathname)) throw new Refused("that address is not one the program may fetch");
+      const name = u.pathname.slice(u.pathname.lastIndexOf("/") + 1);
+      if (dest !== `Charts/${name}`) throw new Refused("the file must be saved in the Charts folder under the name in the address");
+      const r = network[url];
+      if (!r || r.error) return { ok: false, status: 0, error: `could not connect: ${r?.error ?? "no such host"}` };
+      if (r.status < 200 || r.status >= 300) return { ok: false, status: r.status, error: r.status >= 300 && r.status < 400 ? `redirected${r.location ? " to " + r.location : ""} (not followed)` : r.reason ?? "" };
+      const d = r.body ?? new Uint8Array(0);
+      if (d.length > 50 * 1024 * 1024) return { ok: false, status: r.status, error: "the answer is over the 52428800 byte limit" };
+      if (d.length < 22 || d[0] !== 0x50 || d[1] !== 0x4b) return { ok: false, status: r.status, error: `the answer (${d.length} bytes) is not a zip file, so it was not saved` };
+      if (files.has(dest)) throw new Refused("file exists; existing files are never overwritten");
+      files.set(dest, d);
+      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", d))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return { ok: true, status: r.status, size: d.length, sha256: sha, saved: dest };
     },
     "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); pids.delete(handle); if (t) await t.close(); return null; },
   };

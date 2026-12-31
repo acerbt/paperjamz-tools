@@ -9,9 +9,9 @@ namespace PaperJamz.Host;
 /// </summary>
 public static class Library
 {
-    static readonly Regex Allowed = new(@"^(Backups|Extracted)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
-    static readonly Regex Readable = new(@"^(Songs|Instruments|Extracted|Backups|Firmware)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
-    static readonly HashSet<string> ReadDirs = new() { "Songs", "Instruments", "Extracted", "Backups", "Firmware" };
+    static readonly Regex Allowed = new(@"^(Backups|Extracted|Charts)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
+    static readonly Regex Readable = new(@"^(Songs|Instruments|Extracted|Backups|Firmware|Charts)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
+    static readonly HashSet<string> ReadDirs = new() { "Songs", "Instruments", "Extracted", "Backups", "Firmware", "Charts" };
 
     static string Resolve(string relative)
     {

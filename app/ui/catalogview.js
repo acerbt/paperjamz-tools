@@ -1,7 +1,8 @@
 // The "Song catalog" section: search, filter and browse the catalog. Metadata only; nothing is downloaded from here yet.
 import { parseCatalog, searchCatalog, describeSong, pageOf, INSTRUMENTS } from "../core/catalog.js";
+import { downloadChart, explainAttempt } from "../core/charts.js";
 
-export function initCatalog({ $, load = async () => (await fetch("catalog.json")).json() }) {
+export function initCatalog({ $, host = null, say = () => {}, load = async () => (await fetch("catalog.json")).json() }) {
   let songs = null, results = [], page = 0, loading = null;
   const SIZE = 25;
 
@@ -18,12 +19,37 @@ export function initCatalog({ $, load = async () => (await fetch("catalog.json")
     page = p.page;
     const ul = $("cat-list");
     ul.replaceChildren();
-    for (const s of p.items) { const li = document.createElement("li"); li.textContent = describeSong(s); ul.append(li); }
+    for (const s of p.items) {
+      const li = document.createElement("li");
+      li.append(document.createTextNode(describeSong(s) + ". "));
+      if (host && s.link) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = `Download chart for ${s.title} by ${s.artist}`;
+        b.addEventListener("click", () => download(s));
+        li.append(b);
+      }
+      ul.append(li);
+    }
     $("cat-status").textContent = p.total
       ? `Showing ${p.from} to ${p.to} of ${p.total} song${p.total === 1 ? "" : "s"}. Page ${p.page + 1} of ${p.pages}.`
       : "No songs match. Try fewer words, or turn off an instrument filter.";
     $("cat-prev").disabled = p.page <= 0;
     $("cat-next").disabled = p.page >= p.pages - 1;
+  }
+
+  // One song's chart zip, on request. Every address tried and what came back is said; nothing is hidden or retried silently.
+  async function download(s) {
+    say(`Fetching the chart for ${s.title} by ${s.artist}…`);
+    let r;
+    try { r = await downloadChart(host, s); }
+    catch (e) { say(`The download could not be started: ${e.message}`); return; }
+    if (r.skipped) { say(`Nothing fetched: ${r.skipped}.`); return; }
+    for (const a of r.attempts) say(`${a.url}: ${explainAttempt(a)}.`);
+    if (!r.ok) { say(`No chart for ${s.title}: every address failed. Nothing was saved.`); return; }
+    say(r.already ? `${r.name} is already in the Charts folder (${r.size} bytes).` : `Saved ${r.saved} (${r.size} bytes, SHA-256 ${r.sha256}).`);
+    if (r.files) say(`It holds ${r.files.length} file${r.files.length === 1 ? "" : "s"}: ${r.files.map((f) => `${f.name} (${f.size} bytes)`).join(", ")}.`);
+    else if (r.listError) say(`Its contents could not be listed: ${r.listError}.`);
   }
 
   async function search() {

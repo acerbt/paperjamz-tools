@@ -17,7 +17,9 @@ static class Program
         bool allowWrite = !args.Contains("--read-only");
         // Off unless asked for: lets the page rewrite firmware banks 4 and 5 of a drum unit (and nothing else).
         bool allowFirmware = args.Contains("--allow-firmware-write");
-        var router = new Router(UsbBackends.ForThisPlatform(), allowWrite, allowFirmware);
+        // "--offline" turns off the one network call (downloading a chart zip the person asked for).
+        bool allowNet = !args.Contains("--offline");
+        var router = new Router(UsbBackends.ForThisPlatform(), allowWrite, allowFirmware, allowNet);
         if (!allowWrite) Console.WriteLine("READ-ONLY: the page cannot send anything to the unit.");
         else if (allowFirmware) Console.WriteLine("FIRMWARE WRITING IS ON for drum units (banks 4 and 5 only).");
         using var server = new StaticServer(root);
