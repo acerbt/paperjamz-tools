@@ -9,6 +9,7 @@ import { scanLibrary, readLibraryFile, readContents, describeSlot } from "../cor
 import { layoutForPid } from "../core/layout.js";
 import { Stage } from "../core/stage.js";
 import { runSync, runRestore } from "../core/sync.js";
+import { initCatalog } from "./catalogview.js";
 import { runFirmware, runFirmwareRestore, planFirmware, describeFirmwarePlan, DRUM_PID } from "../core/firmware.js";
 
 const host = createHost();
@@ -433,5 +434,6 @@ $("check").addEventListener("click", () => run(check));
 $("info").addEventListener("click", () => run(info));
 $("backup").addEventListener("click", () => run(backup));
 
+initCatalog({ $ });
 renderStaged();
 await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

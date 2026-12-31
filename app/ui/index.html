@@ -31,6 +31,25 @@
       <p><button id="extract" type="button" aria-describedby="extract-note">Save what is in the backup as files</button>
         <span id="extract-note">Writes a .pjs file for each song and a .pji file for the instrument into the Extracted folder of your library, named from the titles inside them. Nothing is sent to the unit.</span></p>
     </section>
+    <section aria-labelledby="cat-h">
+      <h2 id="cat-h">Song catalog</h2>
+      <p id="cat-note">The list of songs WowWee certified for the Pro instruments, 965 in all. It holds titles, artists and which instruments a song worked on: no music. Leave the box empty and press Search to browse everything.</p>
+      <p><label for="cat-q">Title or artist</label>
+        <input id="cat-q" type="search" autocomplete="off"></p>
+      <p><label for="cat-guitar">Works on guitar</label>
+        <input id="cat-guitar" type="checkbox"></p>
+      <p><label for="cat-drums">Works on drums</label>
+        <input id="cat-drums" type="checkbox"></p>
+      <p><label for="cat-mic">Works on microphone</label>
+        <input id="cat-mic" type="checkbox"></p>
+      <p><label for="cat-old">Include songs missing from the newest list</label>
+        <input id="cat-old" type="checkbox" checked></p>
+      <p><button id="cat-search" type="button">Search the catalog</button></p>
+      <p id="cat-status" role="status" aria-live="polite">Not searched yet.</p>
+      <ul id="cat-list" aria-label="Catalog results"></ul>
+      <p><button id="cat-prev" type="button">Previous page</button>
+        <button id="cat-next" type="button">Next page</button></p>
+    </section>
     <section aria-labelledby="songs-h">
       <h2 id="songs-h">Songs and sounds</h2>
       <p id="songs-note">Find your instrument first. Choosing a song or sound only lines it up: nothing is sent until you press Sync.</p>

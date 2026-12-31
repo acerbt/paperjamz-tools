@@ -142,3 +142,15 @@ a "Firmware" section, and only for a drum unit (PID 0x000C). Put the `.pjf` in t
   reads it back, then does bank 5. A failure offers "Put the old firmware back" from the backup.
 - Writing the package already on the unit (drums v1.00) leaves the flash bytes unchanged: it is a test of the write path.
 - Tested only against the simulator (`app/test/firmware.test.js`). Never run on a real unit.
+
+## Song catalog section
+
+`app/ui/catalog.json` is a compact copy of `catalogs/merged/certified-compatible-songs.json` (965 songs: title, artist, length,
+which of guitar, drums and mic a song was certified for, language, explicit flag, the old chart-zip address, and whether the
+newest capture still listed it). It is made by `python tools/make_app_catalog.py` and holds no audio or charts. The page's
+"Song catalog" section (`ui/catalogview.js`, logic in `core/catalog.js`) searches by title and artist (case, accents and
+punctuation ignored, every word must match, exact and prefix matches first), filters by instrument (a song must work on every
+instrument ticked), and pages through the whole list 25 at a time. It uses no network and no host calls.
+
+Not built yet: downloading a chart zip from a catalog entry, MP3/FLAC import with offset correction, and previewing against a
+chart. What the zips contain is not known (docs/CATALOG.md), so the download step has to be written against a real file.
