@@ -383,8 +383,8 @@ This round deliberately uses **controls with a known answer**, because Round 4's
    guitars and the drums**, and it is a function of the **absolute flash address modulo 128 KiB**: the last 256 KiB of flash is two equal
    copies of the same 128 KiB, and every slot tail, from the end of the song to the end of the slot, matches that pattern block for
    block (contiguous). The second guitar's third song slot was never written and is the pattern across all 560 blocks (the whole slot).
-   A slot the old app wrote and erased first (slot A of that guitar) has 0xFF after the song instead, so the app's own write does erase;
-   the factory did not.
+   Slot A of that guitar, which holds a song the user wrote with the original app, has 0xFF after the song instead of the pattern, so that
+   region was erased at some point (**[inferred]** by the app's write); the pattern is what the factory left.
 2. **It has the same structure as the firmware images.** Probability that a word equals the word whose index differs in one bit, for
    the 32,768-word pattern: nonzero only for word-index bits 4, 5, 9, 10, 11, 12 (and 6, barely), zero for 0, 1, 2, 3, 7, 8, 13 and 14, and exactly 1.0
    for bit 15 (the repeat). That is the same bit signature found for the firmware banks' tails in Rounds 3 and 4 (bank 3 measured the same way:
@@ -400,10 +400,9 @@ This round deliberately uses **controls with a known answer**, because Round 4's
    made by the same function.
 4. **What this does not show.** It does not show the fill is scrambled constant data; it could equally be a fixed pseudo-random or test
    pattern written by the factory programmer, which happens to share the address-bit structure (that part would point at how the
-   key is generated, not at the firmware's plaintext). **[hypothesis H2]** Because the same structure appears in data the firmware
-   never treats as code, the address-dependent part may be a property of the flash or its controller path rather than of the firmware image;
-   H2 predicts that writing known data to an unused block and reading it back changes nothing (the fill sits in data regions that the app
-   overwrites with readable songs verbatim), so H2 is already partly contradicted by the songs being readable. Not resolved.
+   key is generated, not at the firmware's plaintext). **[hypothesis H2]** The address-dependent structure could instead belong to the flash or its controller path, not to the firmware
+   image. Songs and instruments are stored readable (verbatim `.pjs` and `.pji`), so a transform applied to everything at that level is ruled out;
+   what remains possible is a transform applied only to factory-programmed areas. Not resolved.
 5. **Next controlled tests (all offline, read-only).** (a) Does any per-bit-class relation hold *between* the fill and bank tail words of
    the same class (equal index, class-wise equal-word structure) beyond the shared bit signature, tested with shuffled-within-class controls?
    (b) Fit the smallest generator that reproduces all 32,768 fill words exactly (LFSR, counter through a fixed permutation, CRC-style); the
