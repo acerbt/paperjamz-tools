@@ -5,7 +5,7 @@ import { crc32 } from "../core/crc32.js";
 import { buildSong, parseSong, EVENT_RATE } from "../core/pjsong.js";
 import { decodeFrames } from "../core/adpcm.js";
 import { fingerprintFromAudio, encodeFingerprint, decodeFingerprint, compareFingerprints } from "../core/fingerprint.js";
-import { readChart, prepareAudio, findOffset, makeSongFile, applyOffset, songFileName, normalizePeak, levelGain, loudnessDb } from "../core/convert.js";
+import { readChart, isBareSong, prepareAudio, findOffset, makeSongFile, applyOffset, songFileName, normalizePeak, levelGain, loudnessDb } from "../core/convert.js";
 
 const le16 = (n) => [n & 255, (n >> 8) & 255], le32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
 function zipOne(name, data) {
@@ -209,4 +209,16 @@ test("the page says what is missing and what went wrong", async () => {
   ok.els["mk-audio"].files = [{ name: "x.mp3" }];
   await ok.els["mk-go"].click();
   assert.match(ok.els["mk-status"].textContent, /The song was not made: cannot decode this/);
+});
+
+test("a chart that is the bare template song (no zip around it) opens too", async () => {
+  const song = { sig: "PJS*", version: 0x10001, guid: new Uint8Array(16).fill(7),
+    meta: [[0x10000, new Uint8Array(4)], [0x1000, new Uint8Array(4)], [1, new TextEncoder().encode("T")], [2, new TextEncoder().encode("A")]],
+    events: [[1, [[0, 0x90, 60, 127, 0]]], [3, [[0, 0xff, 0x51, 3, 8]]]], streams: [] };
+  const bytes = buildSong(song);
+  assert.ok(isBareSong(bytes));
+  const c = await readChart(bytes);
+  assert.equal(c.title, "T");
+  assert.deepEqual(c.parts, ["guitar", "drums"]);
+  assert.equal(c.file, "(not zipped)");
 });

@@ -7,7 +7,7 @@ namespace PaperJamz.Host;
 /// <summary>
 /// The one network call the page may make: fetch a song's chart zip over HTTPS and keep it in the Charts folder of the
 /// library. Only the two hosts the old catalog used, only paths of the form /songs/NAME.zip, no query, no redirects
-/// followed, at most 50 MB, never overwriting a file, and only if the answer really is a zip (starts with "PK").
+/// followed, at most 50 MB, never overwriting a file, and only if the answer really is a zip (starts with "PK") or a bare song file (starts with "PJS*").
 /// Nothing is run or opened here. Every outcome, including every failure, is returned to the page to show to the person.
 /// </summary>
 public static class Net
@@ -54,8 +54,11 @@ public static class Net
                 }
             }
             byte[] data = ms.ToArray();
-            if (data.Length < 22 || data[0] != (byte)'P' || data[1] != (byte)'K')
-                return new { ok = false, status, error = $"the answer ({data.Length} bytes) is not a zip file, so it was not saved", location = "" };
+            // A zip ("PK"), or a bare song file ("PJS*") which the server sometimes sends under the .zip name.
+            bool zip = data.Length >= 22 && data[0] == (byte)'P' && data[1] == (byte)'K';
+            bool bare = data.Length >= 20 && data[0] == (byte)'P' && data[1] == (byte)'J' && data[2] == (byte)'S' && data[3] == (byte)'*';
+            if (!zip && !bare)
+                return new { ok = false, status, error = $"the answer ({data.Length} bytes) is neither a zip file nor a song file, so it was not saved", location = "" };
             Library.Append(dest, data, true);
             return new { ok = true, status, size = data.Length, sha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant(), saved = dest };
         }

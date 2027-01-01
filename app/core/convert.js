@@ -56,17 +56,25 @@ export function prepareAudio(channels, rate, level = "peak") {
   return x;
 }
 
-// Opens a chart zip: the template song inside, its fingerprint, and which instruments it has a part for.
+// Some charts on the server are the template song itself under a .zip name (it starts with "PJS*", not "PK").
+export const isBareSong = (b) => b.length > 20 && b[0] === 0x50 && b[1] === 0x4a && b[2] === 0x53 && b[3] === 0x2a;
+
+// Opens a chart zip (or a bare template song): the song, its fingerprint, and which instruments it has a part for.
 export async function readChart(zipBytes) {
-  const files = listZip(zipBytes).filter((f) => !f.dir && /\.pjs$/i.test(f.name));
-  if (files.length !== 1) throw new Error(files.length ? "this zip holds more than one song file, which this program does not know how to choose between" : "this zip holds no song file");
-  const song = parseSong(await readZipEntry(zipBytes, files[0]));
+  let song, file;
+  if (isBareSong(zipBytes)) { song = parseSong(zipBytes); file = "(not zipped)"; }
+  else {
+    const files = listZip(zipBytes).filter((f) => !f.dir && /\.pjs$/i.test(f.name));
+    if (files.length !== 1) throw new Error(files.length ? "this zip holds more than one song file, which this program does not know how to choose between" : "this zip holds no song file");
+    song = parseSong(await readZipEntry(zipBytes, files[0]));
+    file = files[0].name;
+  }
   const text = (id) => { const m = song.meta.find(([i]) => i === id); return m ? new TextDecoder("latin1").decode(m[1]) : ""; };
   const fpMeta = song.meta.find(([i]) => i === 0x2000);
   let fingerprint = null, fingerprintError = "";
   if (fpMeta) { try { fingerprint = decodeFingerprint(fpMeta[1]); } catch (e) { fingerprintError = e.message; } }
   const parts = Object.entries(INSTRUMENT_IDS).filter(([, id]) => song.events.some(([t]) => t === id)).map(([n]) => n);
-  return { song, title: text(1), artist: text(2), fingerprint, fingerprintError, parts, file: files[0].name };
+  return { song, title: text(1), artist: text(2), fingerprint, fingerprintError, parts, file };
 }
 
 // The offset that lines your audio up with the chart: { offset, quality, used } (`used` false if it was over the limit).

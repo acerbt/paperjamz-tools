@@ -1,6 +1,7 @@
 // Fetching a song's chart zip from its catalog entry. Only the host can reach the network (net.download), and it is limited to
 // the hosts and path shape the old catalog used. Every attempt and every failure is reported, nothing is retried silently.
 import { listZip } from "./zip.js";
+import { isBareSong } from "./convert.js";
 import { readLibraryFile } from "./library.js";
 
 // The bucket's name has dots, so "https://<bucket>.s3.amazonaws.com" always fails the certificate check (Amazon's wildcard covers one
@@ -64,6 +65,10 @@ export async function downloadChart(host, song) {
 }
 
 async function peek(host, name, size) {
-  try { return { files: listZip(await readLibraryFile(host, `Charts/${name}`, size)) }; }
+  try {
+    const bytes = await readLibraryFile(host, `Charts/${name}`, size);
+    if (isBareSong(bytes)) return { files: [{ name: "(a song file, not zipped)", dir: false, size: bytes.length }], bare: true };
+    return { files: listZip(bytes) };
+  }
   catch (e) { return { listError: e.message }; }
 }

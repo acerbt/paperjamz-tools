@@ -44,3 +44,10 @@ Now known from its code (CONVERT.md): it takes the track whose id is the instrum
 writes the signature letter for the instrument, adds the user's audio as **one** stream at 18750 Hz, and keeps the chart's
 title, artist, duration and GUID. The two-stream 9375 Hz layout of the shipped guitar songs is not what it makes: those were
 built by WowWee's own tools with the guitar part on a separate stream.
+
+## Some "zips" are not zips
+
+At least one catalog entry (Nothin' On You, B.o.B) is served under its `.zip` name as the template song itself: the file starts with
+`PJS*`, not `PK`, and has the same layout as the songs found inside the other zips (three event tracks, a fingerprint blob, no audio).
+The app's downloader, the chart reader and `tools/download_charts.py` accept this form; the manifest marks it "ok (a song file, not
+zipped)". The C# host's download check was widened to allow it (not compiled here; rebuild the host).

@@ -3,7 +3,7 @@ r"""Download every chart zip in the app's catalog, for your own archive.
     python tools\download_charts.py [FOLDER] [--delay 0.3] [--limit N] [--only TEXT] [--keep-invalid]
 
 FOLDER defaults to PaperJamzCharts in the current folder. Run it again any time: files already saved and intact are
-skipped, so an interrupted run resumes. Each zip is checked (a valid zip holding exactly one .pjs) before it is kept.
+skipped, so an interrupted run resumes. Each file is checked (a valid zip holding exactly one .pjs, or a bare song file, which some server entries are) before it is kept.
 A manifest.csv (title, artist, file, bytes, sha256, result) is rewritten at the end. Files are fetched one at a time,
 with a pause between them, from the same address the app uses (path-style S3; certificates are always checked).
 
@@ -29,7 +29,10 @@ NAME = re.compile(r"/songs/([A-Za-z0-9_.-]+\.zip)$")
 
 
 def problem(path):
-    """None if the file is a valid chart zip, else a short reason."""
+    """None if the file is a valid chart zip or a bare song file, else a short reason."""
+    head = open(path, "rb").read(4)
+    if head == b"PJS*":
+        return None if os.path.getsize(path) > 20 else "a song file header with nothing after it"
     try:
         with zipfile.ZipFile(path) as z:
             names = [n for n in z.namelist() if not n.endswith("/")]
@@ -71,7 +74,7 @@ def fetch(url, dest, tries=3, reject_dir=None):
                 os.remove(tmp)
                 return "not a valid chart zip: " + why
             os.replace(tmp, dest)
-            return "ok"
+            return "ok (a song file, not zipped)" if open(dest, "rb").read(4) == b"PJS*" else "ok"
         except urllib.error.HTTPError as e:
             if e.code in (403, 404):
                 return "missing on the server (HTTP %d)" % e.code
@@ -110,7 +113,7 @@ def main():
             res = fetch(a.base + name, dest, reject_dir=os.path.join(a.folder, "_rejected") if a.keep_invalid else None)
             time.sleep(a.delay)
         size, digest = "", ""
-        if os.path.exists(dest) and res in ("ok", "already saved"):
+        if os.path.exists(dest) and res.startswith(("ok", "already saved")):
             b = open(dest, "rb").read()
             size, digest = len(b), hashlib.sha256(b).hexdigest()
         counts[res.split(":")[0].split(" (")[0]] = counts.get(res.split(":")[0].split(" (")[0], 0) + 1
