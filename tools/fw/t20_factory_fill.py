@@ -1,4 +1,4 @@
-"""Round 6: the factory fill in unwritten song flash (read-only; prints statistics only, never bytes).
+"""Round 9: the factory fill in unwritten song flash (read-only; prints statistics only, never bytes).
 Usage: PJ_FW_DIR=<folder with your backups> python t20_factory_fill.py
 Uses every 8 MiB *backup*.bin in the folder.  Nothing is written, and no dump content is printed."""
 import collections, glob, math, os

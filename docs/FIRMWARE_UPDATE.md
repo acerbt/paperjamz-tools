@@ -373,7 +373,7 @@ the update path, and the stored bank bytes equal the package bytes exactly. That
 Bank 3 (0x10000) is not in the drum package, so it is factory data; it shares 72% of its words with the guitar's bank 3.
 The guitar unit, with a blank information block, still holds its factory banks.
 
-## Round 6: the factory fill in unwritten song flash (script `tools/fw/t20_factory_fill.py`) **[measured unless marked]**
+## Round 9: the factory fill in unwritten song flash (script `tools/fw/t20_factory_fill.py`) **[measured unless marked]**
 
 Found while looking at the song slots of the user's five full dumps (four guitar reads of two different guitars and one drum read).
 This round deliberately uses **controls with a known answer**, because Round 4's table was an artefact of an uncontrolled selection.
