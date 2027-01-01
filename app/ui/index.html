@@ -50,6 +50,22 @@
       <p><button id="cat-prev" type="button">Previous page</button>
         <button id="cat-next" type="button">Next page</button></p>
     </section>
+    <section id="mk-section" aria-labelledby="mk-h">
+      <h2 id="mk-h">Make a song from your music</h2>
+      <p id="mk-note">Turns an MP3 or FLAC you own into a song for one instrument, using a chart you downloaded above. The music is lined up with the chart automatically, the way the original program did it. The result is saved in the Songs folder of your library; nothing is sent to the instrument until you press Sync.</p>
+      <p><label for="mk-chart">Chart</label>
+        <select id="mk-chart"></select></p>
+      <p><label for="mk-audio">Your music file</label>
+        <input id="mk-audio" type="file" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*"></p>
+      <p><label for="mk-inst">Instrument</label>
+        <select id="mk-inst"><option value="guitar">Guitar</option><option value="mic">Microphone</option><option value="drums">Drums</option></select></p>
+      <p><label for="mk-auto">Line the music up with the chart automatically</label>
+        <input id="mk-auto" type="checkbox" checked></p>
+      <p><label for="mk-off">Extra offset in seconds (positive delays your music, negative delays the chart)</label>
+        <input id="mk-off" type="number" step="0.01" value="0"></p>
+      <p><button id="mk-go" type="button">Make the song</button></p>
+      <p id="mk-status" role="status" aria-live="polite">Nothing made yet.</p>
+    </section>
     <section aria-labelledby="songs-h">
       <h2 id="songs-h">Songs and sounds</h2>
       <p id="songs-note">Find your instrument first. Choosing a song or sound only lines it up: nothing is sent until you press Sync.</p>

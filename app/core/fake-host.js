@@ -6,7 +6,7 @@ const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s 
 const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
-const SAFE_PATH = /^(Backups|Extracted|Charts)\/[A-Za-z0-9 ._-]+$/;
+const SAFE_PATH = /^(Backups|Extracted|Charts|Songs)\/[A-Za-z0-9 ._-]+$/;
 const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups", "Firmware", "Charts"]);
 const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware|Charts)\/[A-Za-z0-9 ._-]+$/;
 

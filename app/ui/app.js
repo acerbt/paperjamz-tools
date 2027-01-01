@@ -10,6 +10,7 @@ import { layoutForPid } from "../core/layout.js";
 import { Stage } from "../core/stage.js";
 import { runSync, runRestore } from "../core/sync.js";
 import { initCatalog } from "./catalogview.js";
+import { initMake } from "./makeview.js";
 import { runFirmware, runFirmwareRestore, planFirmware, describeFirmwarePlan, DRUM_PID } from "../core/firmware.js";
 
 const host = createHost();
@@ -434,6 +435,9 @@ $("check").addEventListener("click", () => run(check));
 $("info").addEventListener("click", () => run(info));
 $("backup").addEventListener("click", () => run(backup));
 
-initCatalog({ $, host, say: (t) => say(t) });
+const make = host ? initMake({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}) }) : null;
+if (!make) $("mk-section").hidden = true;
+initCatalog({ $, host, say: (t) => say(t), onChart: () => make?.refresh() });
+make?.refresh();
 renderStaged();
 await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

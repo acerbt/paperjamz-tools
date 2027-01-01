@@ -4,12 +4,12 @@ namespace PaperJamz.Host;
 
 /// <summary>
 /// The library folder, "Paper Jamz" in Documents like the original program, and the only place the page may write.
-/// The page may add files only under Backups and Extracted, never overwrite one, and read (not change) files under
+/// The page may add files only under Backups, Extracted, Charts and Songs, never overwrite one, and read (not change) files under
 /// Songs, Instruments, Extracted and Backups.
 /// </summary>
 public static class Library
 {
-    static readonly Regex Allowed = new(@"^(Backups|Extracted|Charts)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
+    static readonly Regex Allowed = new(@"^(Backups|Extracted|Charts|Songs)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
     static readonly Regex Readable = new(@"^(Songs|Instruments|Extracted|Backups|Firmware|Charts)/[A-Za-z0-9 ._-]+$", RegexOptions.Compiled);
     static readonly HashSet<string> ReadDirs = new() { "Songs", "Instruments", "Extracted", "Backups", "Firmware", "Charts" };
 

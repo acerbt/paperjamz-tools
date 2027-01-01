@@ -19,3 +19,19 @@ export async function saveFile(host, path, bytes) {
 }
 
 export const saveText = (host, path, text) => saveFile(host, path, new TextEncoder().encode(text));
+
+// Reads a whole file from the library through the host's 1 MiB reads.
+export async function readAll(host, path) {
+  const parts = [];
+  for (let at = 0; ; ) {
+    const b64 = await host.call("fs.read", { path, offset: at, length: 1024 * 1024 });
+    const bin = atob(b64);
+    if (!bin.length) break;
+    parts.push(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    at += bin.length;
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}

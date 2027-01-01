@@ -43,7 +43,7 @@ test("readRange reports progress and returns data", async () => {
   assert.deepEqual(r.data, u.image.subarray(0x1000, 0x4000));
 });
 
-test("files are saved in chunks, inside Backups only, and never overwritten", async () => {
+test("files are saved in chunks, only in the folders the page may add to, and never overwritten", async () => {
   const host = createFakeHost();
   const big = new Uint8Array(600 * 1024).map((_, i) => i & 255);
   await saveFile(host, "Backups/a.bin", big);
@@ -51,7 +51,9 @@ test("files are saved in chunks, inside Backups only, and never overwritten", as
   await saveText(host, "Backups/a.txt", "hello");
   assert.equal(new TextDecoder().decode(host.files.get("Backups/a.txt")), "hello");
   await assert.rejects(saveFile(host, "Backups/a.bin", big), /never overwritten/);
-  for (const bad of ["../x.bin", "Backups/../x", "Songs/a.bin", "Backups/sub/a.bin", "C:/x"]) {
+  await saveFile(host, "Songs/new.pjs", Uint8Array.of(1, 2, 3));                 // songs you make may be added ...
+  await assert.rejects(saveFile(host, "Songs/new.pjs", Uint8Array.of(9)), /never overwritten/);   // ... never replaced
+  for (const bad of ["../x.bin", "Backups/../x", "Instruments/a.pji", "Firmware/a.pjf", "Backups/sub/a.bin", "Songs/sub/a.pjs", "C:/x"]) {
     await assert.rejects(saveFile(host, bad, new Uint8Array(1)), /not allowed/, bad);
   }
 });

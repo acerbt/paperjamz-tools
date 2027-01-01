@@ -2,7 +2,7 @@
 import { parseCatalog, searchCatalog, describeSong, pageOf, INSTRUMENTS } from "../core/catalog.js";
 import { downloadChart, explainAttempt } from "../core/charts.js";
 
-export function initCatalog({ $, host = null, say = () => {}, load = async () => (await fetch("catalog.json")).json() }) {
+export function initCatalog({ $, host = null, say = () => {}, onChart = () => {}, load = async () => (await fetch("catalog.json")).json() }) {
   let songs = null, results = [], page = 0, loading = null;
   const SIZE = 25;
 
@@ -47,6 +47,7 @@ export function initCatalog({ $, host = null, say = () => {}, load = async () =>
     if (r.skipped) { say(`Nothing fetched: ${r.skipped}.`); return; }
     for (const a of r.attempts) say(`${a.url}: ${explainAttempt(a)}.`);
     if (!r.ok) { say(`No chart for ${s.title}: every address failed. Nothing was saved.`); return; }
+    onChart();
     say(r.already ? `${r.name} is already in the Charts folder (${r.size} bytes).` : `Saved ${r.saved} (${r.size} bytes, SHA-256 ${r.sha256}).`);
     if (r.files) say(`It holds ${r.files.length} file${r.files.length === 1 ? "" : "s"}: ${r.files.map((f) => `${f.name} (${f.size} bytes)`).join(", ")}.`);
     else if (r.listError) say(`Its contents could not be listed: ${r.listError}.`);

@@ -38,7 +38,7 @@ showed a blank window and was dropped). Send me the build or run errors.
 | `transport.controlIn(request, value, length)` | DFU class request, device to host (0xA1, wIndex 0) |
 | `transport.controlOut(request, value)` | DFU class request, host to device, no data. The host **refuses 1 (DNLOAD)** as well; the page code also refuses it |
 | `usb.download` | DFU DNLOAD, on by default and **refused when the program was started with `--read-only`**; only for the guitar and only blocks 0x50..0x7FF (data) or 0x50..0x800 (the empty closing block). Boot, the unit's ID, the firmware banks and the information block, everything below 0x50000, can never be written through the host |
-| `fs.root`, `fs.append`, `fs.list`, `fs.read` | the library folder's path; add bytes to a new file under `Backups/` or `Extracted/` (never overwrites); list and read (never change) files in `Songs/`, `Instruments/`, `Extracted/` and `Backups/`, at most 1 MiB per read |
+| `fs.root`, `fs.append`, `fs.list`, `fs.read` | the library folder's path; add bytes to a new file under `Backups/`, `Extracted/`, `Charts/` or `Songs/` (never overwrites); list and read (never change) files in `Songs/`, `Instruments/`, `Extracted/` and `Backups/`, at most 1 MiB per read |
 | `ffmpeg.decode(path)` | run `ffmpeg -i path -ac 1 -ar 18750 -f s16le -` and stream the samples |
 | `driver.status()`, `driver.install()` | check for the WinUSB driver; install it from the user's own installer (needs admin once) |
 
@@ -165,3 +165,10 @@ unpacked), which will show what the zips contain. `dotnet run -- --offline` turn
 server is not known: this was written without being able to reach it, and the C# part has not been compiled here.
 
 Not built yet: MP3/FLAC import with offset correction, and previewing against a chart.
+
+## Making a song from your own music
+
+The section "Make a song from your music" (`ui/makeview.js`, `core/convert.js`, `core/fingerprint.js`) combines a downloaded
+chart zip with an MP3 or FLAC you choose, lines them up automatically (or by the offset box), and saves one song for one
+instrument in the `Songs` folder as a new file. It does not touch the instrument; the usual Look in my library and Sync do that.
+How it works and what has and has not been checked: `docs/CONVERT.md`.

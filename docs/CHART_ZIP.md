@@ -15,20 +15,22 @@ One file: `<verify-guid>.pjs`, deflate-compressed (111 KB zip for a 148 KB file)
 * Meta: `1` title, `2` artist, `0x1000` duration in whole seconds (232 for Dancing Queen: the event end time is 231.15 s),
   `0x10000` total file size, and **`0x2000`, a large blob** that finished songs on a unit do not carry (see below).
 * Three event tracks, ids 1, 2, 3, in the same 8-byte record format as a finished song:
-  * track 1: channel 0 note-on/off in groups (A-major triads at 0.0 s, 1.28 s ... 106 groups) and channel 1 note-on/off
-    (7-note scale at 0.0 s: 69 71 73 74 76 78 80) **[hypothesis: guitar chords and key]**.
-  * track 2: channel 0 single notes starting at 17.45 s (where the vocal starts), channel 1 scale (61 62 64 66 68 69 71), and
-    CC 76, 93, 83, 82 with values 127/0 on channel 0 **[hypothesis: microphone melody, key and vocal-phrase controllers]**.
-  * track 3: tempo (`FF 51 03`, two records) and time signature (`FF 58 04`) **[hypothesis: shared by all instruments]**.
+  * **The track id is the instrument id (guitar 1, microphone 2, drums 3) [verified in the original converter's code, see CONVERT.md].**
+  * track 1 (guitar): channel 0 note-on/off in groups (A-major triads at 0.0 s, 1.28 s ... 106 groups) and channel 1 note-on/off
+    (7-note scale at 0.0 s: 69 71 73 74 76 78 80).
+  * track 2 (microphone): channel 0 single notes starting at 17.45 s (where the vocal starts), channel 1 scale (61 62 64 66 68 69 71), and
+    CC 76, 93, 83, 82 with values 127/0 on channel 0.
+  * track 3 (drums): tempo (`FF 51 03`, two records) and time signature (`FF 58 04`) only. A drum song on a real unit that came
+    from the original program has exactly this kind of track and nothing else.
   * No strum cues (CC 85) in any track; the finished guitar songs have them (142 in "Check It Out").
 
 ## The `0x2000` blob ("PJFP")
 
-`PJFP`, version 0x00010001, a frame count `n`, then `2n` bytes. **n = 67,721 for a song whose events end at 231.155 s:
+**This is the fingerprint the original converter uses to line your music up with the chart [verified: class `Fingerprint` in the
+Mac plug-in; CONVERT.md].** `PJFP`, version 0x00010001, a frame count `n`, then `2n` bytes. **n = 67,721 for a song whose events end at 231.155 s:
 292.97 frames a second = 18750 / 64.** Each frame is two signed bytes, uncorrelated with each other (corr 0.008), mean near 0,
-standard deviation about 18, zero for the first second, small values early and larger later. It looks like a coarse
-audio-derived signal of the song **[hypothesis: the reference the original converter compared the user's file with to find
-where the music starts]**. The format of the two bytes per frame is not known.
+standard deviation about 18, zero for the first second, small values early and larger later. Each frame is the real and imaginary part of a 1000 Hz
+Goertzel measurement of 64 samples at 18750 Hz, all scaled so the largest component is 127.
 
 ## A finished song on a unit, for comparison
 
@@ -36,10 +38,9 @@ From a stock guitar ("Check It Out", "Kung Fu Yu"): `PJSG`; meta `1`, `2`, `0x10
 event track (id 1) holding tempo, chords, key notes and strum cues together; **two audio streams** (kind 1, tail
 `[end time at 18750, 4096]`), both **9375 Hz**, the same length as each other, about 1.0 MB each for a 110 s song.
 
-## So the original converter must have
+## What the original converter does with it
 
-kept title, artist and the events, merged the tracks it needs into one, dropped the `0x2000` blob, written the signature
-for the instrument, added the user's audio as two streams at 9375 Hz, and fixed the duration, end time and file size.
-**Which tracks it merges for which instrument, how it makes the 5-note guitar key and the strum cues from this data, and
-what the second stream holds are not known.** The two stock songs on the unit have no template to compare with, so the
-rule has to come from the converter's own code or from a unit test.
+Now known from its code (CONVERT.md): it takes the track whose id is the instrument's id, drops the `0x2000` fingerprint,
+writes the signature letter for the instrument, adds the user's audio as **one** stream at 18750 Hz, and keeps the chart's
+title, artist, duration and GUID. The two-stream 9375 Hz layout of the shipped guitar songs is not what it makes: those were
+built by WowWee's own tools with the guitar part on a separate stream.

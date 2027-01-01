@@ -9,7 +9,7 @@ const w32 = (arr, v) => arr.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v 
 
 export function parseSong(d) {
   const sig = String.fromCharCode(...d.subarray(0, 4));
-  if (!/^PJS[GDM]$/.test(sig)) throw new Error("This is not a Paper Jamz song file.");
+  if (!/^PJS[GDM*]$/.test(sig)) throw new Error("This is not a Paper Jamz song file.");
   const version = u32(d, 4), offMeta = u32(d, 8), offStreams = u32(d, 12), offEvents = u32(d, 16);
   if (Math.max(offMeta, offStreams, offEvents) > d.length) throw new Error("The song file's section table points outside the file.");
   const song = { sig, version, guid: d.slice(offMeta, offMeta + 16) };
