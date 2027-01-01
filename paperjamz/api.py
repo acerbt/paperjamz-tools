@@ -18,9 +18,9 @@ KIT_GROUP_NAMES = {(35, 36): ("Kick", (35, 36)),
                    (54, 56): ("Tambourine", (54,)),         # 56 is GM cowbell; [inferred from the spectrum] it is the tambourine sample
                    (55, 57): ("Crash 2", (57,))}            # splash (55) is the kit's second crash [ears]
 # Guitar-type .pji: 12 columns per note = 3 groups x 4 (layout confirmed by an owner of the hardware;
-# strum 1 / strum 2 are probably down / up but that is not verified).
+# strum 1 is the UP strum and strum 2 the DOWN strum [ears: the user, by the stock sounds in garage]).
 GUITAR_GROUPS = ["note", "major chord", "minor chord"]
-GUITAR_ARTIC = ["strum 1", "strum 2", "palm mute 1", "palm mute 2"]
+GUITAR_ARTIC = ["strum 1 (up)", "strum 2 (down)", "palm mute 1", "palm mute 2"]
 SIGS = ("PJSG", "PJSM", "PJSD", "PJIG", "PJID")
 
 

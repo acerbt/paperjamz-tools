@@ -15,12 +15,12 @@ KEYSWITCHES = [
     (24, "Notes", 0, "strum1"),
     (25, "Notes palm-muted", 0, "palm"),
     (26, "Major chords - alternate strum", 1, "alt"),
-    (27, "Major chords - strum 1 (down?)", 1, "strum1"),
-    (28, "Major chords - strum 2 (up?)", 1, "strum2"),
+    (27, "Major chords - strum 1 (up)", 1, "strum1"),
+    (28, "Major chords - strum 2 (down)", 1, "strum2"),
     (29, "Major chords - palm-muted", 1, "palm"),
     (30, "Minor chords - alternate strum", 2, "alt"),
-    (31, "Minor chords - strum 1 (down?)", 2, "strum1"),
-    (32, "Minor chords - strum 2 (up?)", 2, "strum2"),
+    (31, "Minor chords - strum 1 (up)", 2, "strum1"),
+    (32, "Minor chords - strum 2 (down)", 2, "strum2"),
     (33, "Minor chords - palm-muted", 2, "palm"),
 ]
 MUTE_KEY = 34      # trigger key (not a key switch): cuts everything that is ringing, like a palm mute over the whole group
@@ -122,7 +122,7 @@ def export_guitar(doc, sfz_path, samples, mono=True, release=None, flat_notes=Fa
     ins, lines, regions = doc.ins, [], 0
     lines += ["// %s - Paper Jamz guitar-type instrument, exported by paperjamz-tools" % ascii_text(doc.title),
               "// Key switches C1-A1 (MIDI 24-33) choose the articulation; play notes on MIDI 40-99.",
-              "// 'down?' / 'up?': strum 1 and strum 2 are probably down and up, which is not verified.",
+              "// Strum 1 is the up strum and strum 2 the down strum (by ear, from the stock sounds).",
               "// Alternate strum alternates per key; the hardware alternates globally (SFZ cannot do that).",
               "<control>", "default_path=%s/" % os.path.basename(samples.dir)]
     # key names are carried by sw_label on each articulation (label_keyN is not understood by Sforzando)

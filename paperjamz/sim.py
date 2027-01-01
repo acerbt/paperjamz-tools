@@ -2,7 +2,10 @@
 
 Column layout of a .pji note row (confirmed by the user, 2026-12-19):
     group   : 0 = single note, 1 = major chord, 2 = minor chord       (columns 0-3, 4-7, 8-11)
-    within  : 0 = strum 1 (down), 1 = strum 2 (up), 2 = palm-mute 1, 3 = palm-mute 2
+    within  : 0 = strum 1 (UP), 1 = strum 2 (DOWN), 2 = palm-mute 1, 3 = palm-mute 2
+              [ears, 2027-01-01: the user knows the stock sounds; in garage, stream 16 (column 4 = strum 1) is the up strum and
+              stream 23 (column 5 = strum 2) the down strum. The palm-mute pair is assumed to follow the same order (up, down);
+              the two columns hold the same sample in every stock instrument, so it makes no audible difference there.]
 Row = MIDI note of the chord root / single note (40..99).
 Entry flag 0x10000 = palm-mute damping applied by the player (set on note-group palm columns).
 """
@@ -14,7 +17,7 @@ from . import pjs as L
 
 PPQ = 960          # ticks per quarter note in kit rhythm data (a groove = 7680 ticks = 2 bars of 4/4)
 GROUP = {"note": 0, "major": 1, "minor": 2}
-ART = {"down": 0, "up": 1, "palm_down": 2, "palm_up": 3}
+ART = {"up": 0, "down": 1, "palm_up": 2, "palm_down": 3}
 
 
 class Instrument:

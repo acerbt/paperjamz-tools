@@ -102,8 +102,11 @@ Three groups of four columns - **note**, **major chord**, **minor chord** - each
 The row is the MIDI note of the single note or chord root. Samples are stored about every 3 semitones; the ratio
 fills the gaps (ratios -2, -1, 0 semitones; the top octave uses +1 ... +12). In 48-stream instruments the note-group palm
 columns reuse the normal note sample with flag `0x10000` (the player applies the muting); the 64-stream instruments have
-a real palm-muted recording there. Chord palm-mute samples are always recorded. `strum 1 / strum 2` being down / up is
-**[inferred]**; two columns often share a sample.
+a real palm-muted recording there. Chord palm-mute samples are always recorded. **strum 1 is the UP strum and strum 2 the DOWN strum
+[ears]**: the user knows the stock sounds, and in garage the sound he knows as the up strum (stream 16, 0-based) is in column 4
+(major, strum 1) and the down strum (stream 23) in column 5 (major, strum 2); the same two streams sit in the same columns in
+Jamcaster. Minor (columns 8, 9) is assumed to follow the same order **[inferred]**, as is the palm-mute pair (up, down, but
+those two columns hold the same sample in all stock instruments). Two columns often share a sample.
 
 ### Drum kit (`PJID`): GM percussion notes 35-57 x 2 columns **[verified]**
 
@@ -148,5 +151,5 @@ the app's own validator (`PaperJamzPro.exe` around `0x4363B0` for `.pji`) has no
 * how the original encoder chooses each frame's starting step index (any value decodes validly)
 * exact meaning of the mic events (CC 76 / 82 / 83 / 93 pairs, and which channel-0 notes are the melody)
 * whether the groove keeps playing underneath the first part of a fill
-* strum 1 / strum 2 versus down / up; the device-side palm-mute envelope
+* the palm-mute pair's order (up / down is assumed; the samples are identical); the device-side palm-mute envelope
 * the USB transfer protocol and the device firmware (see `DESKTOP_APP.md`)

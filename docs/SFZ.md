@@ -33,7 +33,7 @@ Key switches sit below the playable range:
   `--release 0.2` makes notes last only while the key is held, then fade over 0.2 s (sustain pedal CC64 also works in players that support it).
 * **Not in SFZ**: the real guitar's "hammer on, lift off, hammer on again fast and the start creeps earlier in the sample" depends on
   timing state between key presses, which SFZ cannot hold. That belongs in the simulator engine, as does a strum-up/strum-down mode.
-* Strum 1 / 2 are *probably* down / up (unverified, so labelled "down?" / "up?"). Alternate uses a 2-step sequence per key;
+* Strum 1 is the up strum and strum 2 the down strum (by ear, from the stock sounds in garage; the minor columns are assumed to follow). Alternate uses a 2-step sequence per key;
   the hardware alternates globally, which plain SFZ cannot express.
 * **Palm-muted notes**: 64-stream instruments (12-string, acoustic, acoustic compressed, banjo, rectifier, sitar) have a real
   palm-muted note recording. The 48-stream ones reuse the plain note sample there, so the exporter adds a short decay envelope

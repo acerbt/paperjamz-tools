@@ -104,7 +104,7 @@ Every recording runs on a clock that starts at the strum attack. A transition at
 
 ## Strum, palm mute, octave
 
-* A strum goes either direction at will, or alternates when none is given. Strum 1 / 2 are probably down / up. **[ears; direction labels assumed]**
+* A strum goes either direction at will, or alternates when none is given. Strum 1 is the up strum and strum 2 the down strum. **[ears: the user, from the stock sounds in garage; minor and palm-mute pairs assumed to follow]**
 * Palm mute selects the palm-muted recordings. **Pressing it cuts the guitar off at once** (a `Stop`, with the 12 ms fade, and with Perfect Play
   it also closes the song's own guitar track). **[ears]** It stops the song and returns to free style **only if the mode menu
   is open** (you pressed mode first). During a song it is just a palm mute. **[ears]**
