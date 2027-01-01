@@ -107,3 +107,12 @@ already contains songs tagged `ja`, `fr` and `nl`.
   shared is open.
 - The repository's MIT licence is written for the code. Proposed wording for review: the catalog data is third-party material kept
   for preservation and interoperability, no licence is claimed for it, and it will be removed on a reasonable request.
+
+## Archiving every chart zip
+
+`python tools\download_charts.py [FOLDER]` downloads the chart zip of every catalog song (965) into FOLDER (default `PaperJamzCharts`
+in the current folder), one at a time with a short pause, from the same address the app uses. It can be stopped and run again: intact
+files are skipped. Each zip must be a valid zip holding exactly one `.pjs` or it is discarded. `manifest.csv` records title, artist, file,
+size, SHA-256 and the result for each song, including any the server no longer has. `--limit 5` makes a trial run and `--only "queen"`
+picks songs by title or artist. Tested only against a local stand-in server; the real bucket has not been contacted from here. Keep the
+folder out of the repository.
