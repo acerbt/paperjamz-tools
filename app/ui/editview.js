@@ -8,7 +8,7 @@ import { parseBeats, flagBeats, tempoMapFromBeats, applyTempoMap, estimateBeats 
 import * as be from "../core/beatedit.js";
 import { parseTimeText, parseNoteText, parseItemValue, valueText, valueHint } from "../core/chartinput.js";
 import { planPreview } from "../core/previewplan.js";
-import { readChart, prepareAudio, makeSongFromChart, songFileName } from "../core/convert.js";
+import { readChart, prepareAudio, prepareAudioInfo, describeLevel, makeSongFromChart, songFileName } from "../core/convert.js";
 import { parseSong } from "../core/pjsong.js";
 import { readAll, saveFile, saveText } from "../core/files.js";
 import * as bt from "../core/beatthis.js";
@@ -513,12 +513,13 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
       const f = $("ed-audio").files?.[0];
       if (!audio || !f) throw new ChartError("Choose your music file first (in Listen). A song needs audio.");
       status("Building the song…");
-      const x = prepareAudio(audio.channels, audio.rate, $("ed-level").value || "peak");
+      const { audio: x, info } = prepareAudioInfo(audio.channels, audio.rate, $("ed-level").value || "peak");
+      const levelNote = describeLevel(info);
       const r = makeSongFromChart(chart, x, num("ed-off", 0));
       const name = songFileName({ title: chart.title || "Song", artist: chart.artist || "Unknown" }, chart.instrument, await names("Songs"));
       await saveFile(host, `Songs/${name}`, r.bytes);
       const m = Math.floor(r.seconds / 60), s = String(Math.round(r.seconds % 60)).padStart(2, "0");
-      status(`Saved ${name} (${r.bytes.length} bytes, ${m}:${s}) in the Songs folder.` + (r.slots > 1 ? ` It is bigger than one song slot (${r.slots.toFixed(2)} slots), so it will use two.` : "") + " Press Look in my library again to use it. Not tested on an instrument.");
+      status(`Saved ${name} (${r.bytes.length} bytes, ${m}:${s}) in the Songs folder. ${levelNote}` + (r.slots > 1 ? ` It is bigger than one song slot (${r.slots.toFixed(2)} slots), so it will use two.` : "") + " Press Look in my library again to use it. Not tested on an instrument.");
       onSaved(name);
     } catch (e) { fail(e); }
   }

@@ -1,6 +1,6 @@
 // The "Make a song from your music" section: pick a downloaded chart and your own MP3 or FLAC, and the song for one
 // instrument is saved in the Songs folder of your library, ready for the usual Sync. All the work is in core/convert.js.
-import { readChart, prepareAudio, findOffset, makeSongFile, songFileName, MIN_QUALITY, MAX_OFFSET } from "../core/convert.js";
+import { readChart, prepareAudioInfo, describeLevel, findOffset, makeSongFile, songFileName, MIN_QUALITY, MAX_OFFSET } from "../core/convert.js";
 import { readAll, saveFile } from "../core/files.js";
 
 const NAMES = { guitar: "guitar", mic: "microphone", drums: "drums" };
@@ -64,7 +64,8 @@ export function initMake({ $, host, say = () => {}, decode = decodeWithBrowser, 
       status(`Reading ${file.name}…`);
       const dec = await decode(file);
       status("Preparing the audio…");
-      const audio = prepareAudio(dec.channels, dec.rate, $("mk-level").value || "peak");
+      const { audio, info } = prepareAudioInfo(dec.channels, dec.rate, $("mk-level").value || "peak");
+      const levelNote = describeLevel(info);
       let offset = Number($("mk-off").value) || 0;
       if ($("mk-auto").checked) {
         try {
@@ -83,7 +84,7 @@ export function initMake({ $, host, say = () => {}, decode = decodeWithBrowser, 
       const name = songFileName(entry.chart, inst, taken);
       await saveFile(host, `Songs/${name}`, r.bytes);
       const m = Math.floor(r.seconds / 60), s = String(Math.round(r.seconds % 60)).padStart(2, "0");
-      status(`Saved ${name} (${r.bytes.length} bytes, ${m}:${s}) in the Songs folder.` +
+      status(`Saved ${name} (${r.bytes.length} bytes, ${m}:${s}) in the Songs folder. ${levelNote}` +
         (r.padded ? ` ${r.padded.toFixed(2)} s of silence was put in front of the music.` : "") +
         (r.moved ? ` The chart's notes were moved ${r.moved.toFixed(2)} s later.` : "") +
         (r.slots > 1 ? ` It is bigger than one song slot (${r.slots.toFixed(2)} slots), so it will use two.` : "") +

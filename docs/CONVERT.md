@@ -53,3 +53,19 @@ repository: the code was checked against structure and constants only, and the t
 * **Preview.** Listening to the result against the chart before sending it is not built yet.
 * The events are taken from the chart as they are: guitar charts seen so far carry no strum cues (CC 85), which the shipped guitar songs have.
   Whether that matters to the instrument is not known.
+
+## Volume choices (our addition, not the original's)
+
+The original scales the loudest sample to full scale, and that stays the default ("Peak to full volume"). Music with a high
+dynamic range can be too much at 0 dB, so the converter also offers:
+
+- **Peak to -1, -3, -6, -9 or -12 dB**: the loudest sample is put exactly there.
+- **Loudness -14, -16, -18, -20, -23 or -24 LUFS**: integrated loudness as in ITU-R BS.1770-4 (K-weighting worked out for 18750 Hz,
+  400 ms blocks, 75% overlap, -70 LUFS absolute gate, 10 LU relative gate). The audio is already mono by then and is measured as one
+  channel, as ffmpeg and libebur128 do; a stereo file measured before mixing down may read a little differently. Music can be turned
+  down or up. If reaching the target would put a sample above -1 dB, the gain stops there instead of clipping or limiting, and the
+  status line says so. The meter reads -3.01 LUFS for a full-scale 997 Hz tone, the published reference (checked by a test).
+- "Original program's level" and "Leave the volume as it is" are unchanged.
+
+The status line reports the gain applied, the loudest point and the loudness before and after. The named targets are conventions
+from other uses (streaming, broadcast); the unit's own playback level is not standardised, so treat them as starting points to listen to.

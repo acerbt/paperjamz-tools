@@ -18,7 +18,7 @@ python -m paperjamz retone-dir jamcaster.pji sounds -o jamcaster_test.pji
 
 `extract` writes `jamcaster_stream00.wav` and so on, one file per sound. `retone-dir` rebuilds the instrument from whichever `streamNN.wav`
 files are in the folder (any rate and length, mono-mixed and brought to 9375 Hz); sounds without a file, and the two clicks, are kept
-byte for byte. Levels are used as given. With the untouched extract it gives back a file of the same size with an identical note table.
+byte for byte. `retone-dir` takes numbered names such as `s07_anything.wav` (the number is the sound), and `--gain none|match|DB` as above. With the untouched extract it gives back a file of the same size with an identical note table.
 Delete all but a few files to replace only those.
 
 ## 2. Through an amp or effects, one render

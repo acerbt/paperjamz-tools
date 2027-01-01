@@ -60,7 +60,7 @@
       <p><label for="mk-inst">Instrument</label>
         <select id="mk-inst"><option value="guitar">Guitar</option><option value="mic">Microphone</option><option value="drums">Drums</option></select></p>
       <p><label for="mk-level">Volume</label>
-        <select id="mk-level"><option value="peak">Normalize: loudest point to full volume</option><option value="original">Original program's level (quieter)</option><option value="none">Leave the volume as it is</option></select></p>
+        <select id="mk-level"><option value="peak">Peak to full volume (0 dB, as before)</option><option value="peak:-1">Peak to -1 dB</option><option value="peak:-3">Peak to -3 dB</option><option value="peak:-6">Peak to -6 dB</option><option value="peak:-9">Peak to -9 dB</option><option value="peak:-12">Peak to -12 dB</option><option value="lufs:-14">Loudness -14 LUFS (streaming services)</option><option value="lufs:-16">Loudness -16 LUFS (podcasts, Apple Music)</option><option value="lufs:-18">Loudness -18 LUFS</option><option value="lufs:-20">Loudness -20 LUFS</option><option value="lufs:-23">Loudness -23 LUFS (EBU R128 broadcast)</option><option value="lufs:-24">Loudness -24 LUFS (US TV)</option><option value="original">Original program's level (quieter)</option><option value="none">Leave the volume as it is</option></select></p>
       <p><label for="mk-auto">Line the music up with the chart automatically</label>
         <input id="mk-auto" type="checkbox" checked></p>
       <p><label for="mk-off">Extra offset in seconds (positive delays your music, negative delays the chart)</label>
@@ -229,7 +229,7 @@
         <dialog id="ed-d-file" aria-labelledby="ed-d-file-h">
         <h3 id="ed-d-file-h">Save, build and close</h3>
         <p><label for="ed-level">Volume of your music in the song</label>
-          <select id="ed-level"><option value="peak">Normalize: loudest point to full volume</option><option value="original">Original program's level (quieter)</option><option value="none">Leave the volume as it is</option></select></p>
+          <select id="ed-level"><option value="peak">Peak to full volume (0 dB, as before)</option><option value="peak:-1">Peak to -1 dB</option><option value="peak:-3">Peak to -3 dB</option><option value="peak:-6">Peak to -6 dB</option><option value="peak:-9">Peak to -9 dB</option><option value="peak:-12">Peak to -12 dB</option><option value="lufs:-14">Loudness -14 LUFS (streaming services)</option><option value="lufs:-16">Loudness -16 LUFS (podcasts, Apple Music)</option><option value="lufs:-18">Loudness -18 LUFS</option><option value="lufs:-20">Loudness -20 LUFS</option><option value="lufs:-23">Loudness -23 LUFS (EBU R128 broadcast)</option><option value="lufs:-24">Loudness -24 LUFS (US TV)</option><option value="original">Original program's level (quieter)</option><option value="none">Leave the volume as it is</option></select></p>
         <p><button id="ed-save" type="button">Save chart (to open again later)</button> <button id="ed-build" type="button">Build the song with my music</button></p>
         <p><button id="ed-close" type="button">Close the chart editor</button></p>
         <p><button type="button" data-close>Close (Escape)</button></p>

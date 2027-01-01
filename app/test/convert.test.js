@@ -222,3 +222,66 @@ test("a chart that is the bare template song (no zip around it) opens too", asyn
   assert.deepEqual(c.parts, ["guitar", "drums"]);
   assert.equal(c.file, "(not zipped)");
 });
+
+// ---- loudness and the volume choices ----------------------------------------------------------------------------
+import { lufs, parseLevel, prepareAudioInfo, describeLevel, samplePeakDb, LUFS_PEAK_CEILING_DB } from "../core/convert.js";
+import { readFileSync } from "node:fs";
+const sine = (hz, secs, amp, rate = 18750) => Float32Array.from({ length: Math.round(secs * rate) }, (_, i) => amp * Math.sin((2 * Math.PI * hz * i) / rate));
+
+test("loudness meter matches the published reference: a full-scale 997 Hz tone on one channel is -3.01 LUFS", () => {
+  assert.ok(Math.abs(lufs(sine(997, 6, 1)) - -3.01) < 0.05);
+  assert.ok(Math.abs(lufs(sine(997, 6, 0.1)) - -23.01) < 0.05);           // 20 dB less is 20 LU less
+  assert.ok(Math.abs(lufs(sine(997, 6, 1, 44100), 44100) - -3.01) < 0.05); // the filters follow the sample rate
+  assert.equal(lufs(new Float32Array(1000)), null);                         // under 400 ms: no measurement
+  assert.equal(lufs(new Float32Array(18750 * 2)), -Infinity);               // silence
+});
+
+test("loudness gating ignores silence between the music", () => {
+  const tone = sine(997, 4, 0.2), gap = new Float32Array(18750 * 20);
+  const mixed = new Float32Array(tone.length * 2 + gap.length); mixed.set(tone, 0); mixed.set(tone, tone.length + gap.length);
+  assert.ok(Math.abs(lufs(mixed) - lufs(tone)) < 0.5);                       // ungated it would read about 5 LU lower
+});
+
+test("volume choices are parsed strictly", () => {
+  assert.deepEqual(parseLevel("peak:-3"), { kind: "peak", value: -3 });
+  assert.deepEqual(parseLevel("lufs:-16"), { kind: "lufs", value: -16 });
+  assert.deepEqual(parseLevel("peak"), { kind: "peak", value: 0 });
+  for (const bad of ["lufs:3", "peak:3", "peak:-80", "lufs:-80", "loud", "peak:abc"]) assert.throws(() => parseLevel(bad), undefined, bad);
+});
+
+test("peak choices put the loudest sample exactly where asked", () => {
+  const src = [sine(440, 3, 0.2)];
+  for (const [lv, db] of [["peak", 0], ["peak:-1", -1], ["peak:-6", -6], ["peak:-12", -12]]) {
+    const { audio, info } = prepareAudioInfo(src.map((c) => c.slice()), 18750, lv);
+    assert.ok(Math.abs(samplePeakDb(audio) - db) < 0.01, lv);
+    assert.ok(Math.abs(info.peakAfter - db) < 0.01);
+  }
+  assert.equal(Math.max(...prepareAudio([sine(440, 1, 0.2)], 18750, "peak")), 1);   // the old behaviour is untouched
+});
+
+test("a loudness target lands on the target, and never clips", () => {
+  const { audio, info } = prepareAudioInfo([sine(997, 6, 0.05)], 18750, "lufs:-16");
+  assert.ok(Math.abs(info.lufsAfter - -16) < 0.05 && Math.abs(lufs(audio) - -16) < 0.05);
+  assert.ok(!info.limited && info.gainDb > 0);
+  const quiet = prepareAudioInfo([sine(997, 6, 0.5)], 18750, "lufs:-50"); assert.ok(quiet.info.gainDb < 0);   // turned down too
+  // music with one huge spike: to reach the target the spike would pass -1 dB, so the gain stops there
+  const spiky = sine(997, 6, 0.02); spiky[30000] = 0.9;
+  const r = prepareAudioInfo([spiky], 18750, "lufs:-14");
+  assert.ok(r.info.limited && r.info.peakAfter <= LUFS_PEAK_CEILING_DB + 0.01 && r.info.lufsAfter < -14);
+  assert.match(describeLevel(r.info), /could not be reached/);
+  assert.throws(() => prepareAudioInfo([new Float32Array(18750 * 3)], 18750, "lufs:-16"), /silent/);
+  assert.throws(() => prepareAudioInfo([new Float32Array(1000).fill(0.1)], 18750, "lufs:-16"), /too short/);
+  assert.ok(prepareAudioInfo([new Float32Array(1000).fill(0.1)], 18750, "peak:-6").audio.length);              // peak works on short audio
+});
+
+test("every volume choice in the pages is understood", () => {
+  const html = readFileSync(new URL("../ui/index.html", import.meta.url), "utf8");
+  const sels = [...html.matchAll(/<select id="(mk|ed)-level">(.*?)<\/select>/g)];
+  assert.equal(sels.length, 2);
+  for (const [, , body] of sels) {
+    const values = [...body.matchAll(/value="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(values.length >= 12 && values[0] === "peak");
+    for (const v of values) assert.doesNotThrow(() => parseLevel(v), v);
+    assert.ok(values.some((v) => v.startsWith("lufs:")) && values.includes("none") && values.includes("original"));
+  }
+});
