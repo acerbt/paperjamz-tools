@@ -46,37 +46,65 @@ export function tempoSegments(times, tolerance = 0.04) {
   return segs;
 }
 
-// beats: from parseBeats. -> { tempo: [{t, bpm}], sigs: [{t, num, den}], origin, bars, notes }.
-// With beat numbers, a bar starts at each "1" and the time signature follows the count; without them every `perBar` beats start a bar,
-// counting from beat number `firstDownbeat` (1-based) of the list.
-export function tempoMapFromBeats(beats, { tolerance = 0.04, perBar = 4, firstDownbeat = 1 } = {}) {
-  const times = beats.map((b) => b.t), notes = [];
-  const numbered = beats.some((b) => b.n !== null) && beats.every((b) => b.n !== null);
-  let downIdx = [];
-  if (numbered) downIdx = beats.map((b, i) => (b.n === 1 ? i : -1)).filter((i) => i >= 0);
-  else for (let i = firstDownbeat - 1; i < beats.length; i += perBar) downIdx.push(i);
-  if (!downIdx.length) throw new BeatError("there is no downbeat (a beat numbered 1) in the list");
-  const segs = tempoSegments(times, tolerance);
+// Marks which beats start a bar. With beat numbers, a bar starts at each "1"; without them every `perBar` beats, counting from the
+// `firstDownbeat`-th beat of the list. -> [{ t, down }]
+export function flagBeats(beats, { perBar = 4, firstDownbeat = 1 } = {}) {
+  const numbered = beats.some((b) => b.n !== null && b.n !== undefined) && beats.every((b) => b.n !== null && b.n !== undefined);
+  return beats.map((b, i) => ({ t: b.t, down: numbered ? b.n === 1 : i >= firstDownbeat - 1 && (i - (firstDownbeat - 1)) % perBar === 0 }));
+}
+
+const regress = (times) => {                                   // least-squares line through beat times: t = t0 + i * L
+  const n = times.length, mi = (n - 1) / 2, mt = times.reduce((a, b) => a + b, 0) / n;
+  let num = 0, den = 0;
+  times.forEach((t, i) => { num += (i - mi) * (t - mt); den += (i - mi) ** 2; });
+  return num / den;
+};
+
+// beats: [{ t, down }] (or the { t, n } of parseBeats, which is flagged with perBar and firstDownbeat).
+// mode "fit": stretches of even tempo, kept while every beat is within `tolerance` seconds of an even grid (default);
+//      "constant": one tempo for the whole song (least squares through every beat);
+//      "bar": one tempo per bar, each starting on its downbeat; "beat": a tempo for every beat (near-equal neighbours merged).
+// -> { tempo: [{t, bpm}], sigs: [{t, num, den}], origin, bars, notes }
+export function tempoMapFromBeats(beats, { mode = "fit", tolerance = 0.04, perBar = 4, firstDownbeat = 1 } = {}) {
+  if (beats.length < 4) throw new BeatError("a beat list needs at least four beats");
+  const flagged = beats[0].down === undefined ? flagBeats(beats, { perBar, firstDownbeat }) : beats;
+  const times = flagged.map((b) => b.t), notes = [];
+  const downIdx = flagged.map((b, i) => (b.down ? i : -1)).filter((i) => i >= 0);
+  if (!downIdx.length) throw new BeatError("there is no downbeat (a beat that starts a bar) in the list");
+  let segs;
+  if (mode === "constant") {
+    const L = regress(times);
+    segs = [{ t: 0, bpm: 60 / L }];
+  } else if (mode === "bar" || mode === "beat") {
+    const cuts = mode === "beat" ? times.map((_, i) => i) : [...new Set([0, ...downIdx])].sort((x, y) => x - y);
+    if (cuts.at(-1) !== times.length - 1) cuts.push(times.length - 1);
+    segs = [];
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const i = cuts[k], j = cuts[k + 1], bpm = (60 * (j - i)) / (times[j] - times[i]);
+      if (segs.length && Math.abs(segs.at(-1).bpm - bpm) < (mode === "beat" ? 0.05 : 0.1)) continue;     // the same tempo again
+      segs.push({ t: times[i], bpm });
+    }
+  } else {
+    segs = tempoSegments(times, tolerance).map((s) => ({ t: s.t, bpm: s.bpm }));
+  }
   const tempo = segs.map((s, k) => ({ t: k === 0 ? 0 : s.t, bpm: s.bpm }));
-  // the last stretch carries on at its own tempo; the lead-in before the first beat uses the first tempo
-  const sigs = [{ t: 0, num: numbered ? 4 : perBar, den: 4 }];
+  // time signatures: a bar of N beats is N/4; one odd bar between two equal ones is a tracker slip, not a change of meter
+  const sigs = [{ t: 0, num: perBar, den: 4 }];
   let prevCount = null;
   const counts = downIdx.slice(1).map((d, k) => d - downIdx[k]);
   counts.forEach((c, k) => {
     const next = counts[k + 1] ?? c, prev = counts[k - 1] ?? c;
-    const lone = c !== prev && c !== next && prev === next;                      // a single odd bar is a tracker slip, not a new meter
-    if (lone) { notes.push(`bar ${k + 1} has ${c} beats instead of ${prev}; treated as a tracker slip`); return; }
+    if (c !== prev && c !== next && prev === next) { notes.push(`bar ${k + 1} has ${c} beats instead of ${prev}; treated as a tracker slip`); return; }
     if (c !== prevCount) { sigs.push({ t: times[downIdx[k]], num: c, den: 4 }); prevCount = c; }
   });
-  if (prevCount === null) prevCount = perBar;
   const origin = times[downIdx[0]];
-  // a signature change at the first downbeat replaces the default one at 0
   const first = sigs.findIndex((s) => Math.abs(s.t - origin) < 1e-9);
   if (first > 0) { sigs[0] = { ...sigs[first], t: 0 }; sigs.splice(first, 1); }
+  else if (counts.length && prevCount !== null && sigs.length === 1) sigs[0] = { t: 0, num: prevCount, den: 4 };
   const lead = downIdx[0];
   if (lead) notes.push(`${lead} beat${lead === 1 ? "" : "s"} before the first downbeat form a lead-in`);
   const bpms = segs.map((s) => s.bpm);
-  notes.push(`${segs.length} tempo stretch${segs.length === 1 ? "" : "es"}, ${Math.min(...bpms).toFixed(1)} to ${Math.max(...bpms).toFixed(1)} BPM, ${downIdx.length} bars`);
+  notes.push(`${segs.length} tempo change${segs.length === 1 ? "" : "s"}, ${Math.min(...bpms).toFixed(1)} to ${Math.max(...bpms).toFixed(1)} BPM, ${downIdx.length} bars`);
   return { tempo, sigs: dedupeSigs(sigs), origin, bars: downIdx.length, notes };
 }
 

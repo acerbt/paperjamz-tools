@@ -298,3 +298,90 @@ test("times, notes, scales and item values as typed", () => {
   assert.throws(() => parseItemValue({ kind: "note" }, "D4 0.5 127"), /126/);
   assert.equal(valueText({ kind: "chord", root: 9, quality: "minor", shift: 0 }), "Am");
 });
+
+import * as be from "../core/beatedit.js";
+import { flagBeats } from "../core/beats.js";
+
+const grid = (n, bpm = 120, t0 = 1, perBar = 4) => Array.from({ length: n }, (_, i) => ({ t: t0 + (i * 60) / bpm, down: i % perBar === 0 }));
+
+test("review: halve and double keep the bars where they were", () => {
+  const b = grid(16);
+  const h = be.halve(b);
+  assert.equal(h.length, 8);
+  assert.deepEqual(h.map((x) => x.down), [true, false, true, false, true, false, true, false]);
+  near(h[1].t, b[2].t);
+  const d = be.double(h);
+  assert.equal(d.length, 15);
+  near(d[1].t, (h[0].t + h[1].t) / 2);
+  assert.equal(d[1].down, false);
+});
+
+test("review: repair fills a skipped beat and drops a doubled one", () => {
+  const b = grid(16);
+  const skipped = b.filter((_, i) => i !== 6);
+  const r = be.repair(skipped);
+  assert.equal(r.filled, 1);
+  near(r.beats[6].t, b[6].t, 1e-9);
+  const doubled = [...b.slice(0, 5), { t: b[4].t + 0.1, down: false }, ...b.slice(5)].sort((x, y) => x.t - y.t);
+  const r2 = be.repair(doubled);
+  assert.equal(r2.dropped, 1);
+  assert.equal(r2.beats.length, 16);
+  assert.throws(() => be.repair([{ t: 1, down: true }]), /too few/);
+});
+
+test("review: meter, first downbeat, toggling, deleting, adding, moving", () => {
+  const b = grid(12);
+  assert.equal(be.detectMeter(b), 4);
+  const three = be.setMeter(b, 3);
+  assert.deepEqual(three.map((x) => x.down).slice(0, 7), [true, false, false, true, false, false, true]);
+  const later = be.setFirstDownbeat(b, 2);
+  assert.deepEqual(later.map((x) => x.down).slice(0, 7), [false, false, true, false, false, false, true]);
+  assert.equal(be.firstDown(later), 2);
+  assert.equal(be.toggleDown(b, 1)[1].down, true);
+  assert.equal(be.removeBeat(b, 0).length, 11);
+  assert.throws(() => be.addBeat(b, b[3].t + 0.01), /already a beat/);
+  assert.equal(be.addBeat(b, b[3].t + 0.25).length, 13);
+  const m = be.moveBeat(b, 2, 0.01);
+  near(m[2].t, b[2].t + 0.01);
+  assert.equal(b[2].t, 2);                                                     // the original list is untouched
+});
+
+test("review: the report says tempo, meter and odd gaps", () => {
+  const r = be.report(grid(16));
+  assert.match(r.text, /16 beats, about 120\.0 BPM/);
+  assert.match(r.text, /4 beats to a bar/);
+  assert.match(r.text, /first downbeat at 1\.000 s/);
+  assert.match(be.report(grid(16, 50)).text, /looks slow/);
+  const odd = grid(16); odd.splice(5, 1);
+  assert.match(be.report(odd).text, /1 uneven gap/);
+});
+
+test("tempo styles: constant, per bar, per beat, and fit", () => {
+  const steady = grid(33, 100);
+  const c = tempoMapFromBeats(steady, { mode: "constant" });
+  assert.equal(c.tempo.length, 1);
+  near(c.tempo[0].bpm, 100, 1e-6);
+  const slow = Array.from({ length: 33 }, (_, i) => ({ t: 1 + (i * 0.6) + (i > 16 ? (i - 16) * 0.1 : 0), down: i % 4 === 0 }));
+  assert.equal(tempoMapFromBeats(slow, { mode: "constant" }).tempo.length, 1);
+  const bar = tempoMapFromBeats(slow, { mode: "bar" });
+  assert.equal(bar.tempo.length, 2);
+  near(bar.tempo[1].bpm, 60 / 0.7, 1e-6);
+  const beat = tempoMapFromBeats(slow, { mode: "beat" });
+  assert.equal(beat.tempo.length, 2);
+  assert.ok(tempoMapFromBeats(slow, { mode: "fit" }).tempo.length >= 2);
+  const c2 = applyTempoMap(newChart({ end: 40 }), bar);
+  const tm = new Timing(c2);
+  near(tm.timeAt(5, 1), slow[16].t, 1e-6);                                    // bar 5 starts exactly on its beat
+  assert.deepEqual(flagBeats([{ t: 1, n: null }, { t: 2, n: null }, { t: 3, n: null }], { perBar: 2, firstDownbeat: 2 }).map((x) => x.down), [false, true, false]);
+});
+
+test("review: snapping moves beats onto nearby clicks in the audio", () => {
+  const R = 18750, x = new Float32Array(R * 12), times = [];
+  for (let t = 1; t < 11; t += 0.5) { times.push(t); for (let k = 0, i0 = Math.round(t * R); k < 400; k++) x[i0 + k] += Math.sin(k * 0.5) * Math.exp(-k / 70); }
+  const off = times.map((t, i) => ({ t: t + (i % 2 ? 0.02 : -0.02), down: i % 4 === 0 }));
+  const r = be.snapToOnsets(off, x, R);
+  assert.ok(r.moved >= 15);
+  const err = r.beats.map((b, i) => Math.abs(b.t - times[i]));
+  assert.ok(Math.max(...err) < 0.02, `worst error ${Math.max(...err)}`);
+  assert.equal(be.clickPlan(off, 5).every((p) => p.t >= 5 - 0.03), true);
+});

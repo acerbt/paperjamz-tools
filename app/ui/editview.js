@@ -4,7 +4,8 @@ import {
   INSTRUMENTS, ChartError, newChart, add, remove, sortItems, byUid, itemsOf, Timing, chartFromEvents, chordsFromText, parseChordSymbol,
   parseKey, makeScale, defaultScaleSteps, extractClip, pasteClip, saveSection, arrange, describeItem, clock, chordName, noteName, NAMES, copyKinds,
 } from "../core/chart.js";
-import { parseBeats, tempoMapFromBeats, applyTempoMap, estimateBeats } from "../core/beats.js";
+import { parseBeats, flagBeats, tempoMapFromBeats, applyTempoMap, estimateBeats } from "../core/beats.js";
+import * as be from "../core/beatedit.js";
 import { parseTimeText, parseNoteText, parseItemValue, valueText, valueHint } from "../core/chartinput.js";
 import { planPreview } from "../core/previewplan.js";
 import { readChart, prepareAudio, makeSongFromChart, songFileName } from "../core/convert.js";
@@ -64,6 +65,7 @@ export function createPlayer() {
 
 export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser, player = createPlayer(), onSaved = () => {} }) {
   let chart = null, selUid = null, head = 0, clip = null, audio = null, undo = [], redo = [], sources = new Map();
+  let bl = null, blSel = 0, blHist = [];                                  // the beats under review
   const status = (t) => { $("ed-status").textContent = t; say(t); };
   const pick = (id) => $(id).value || $(id).children?.[0]?.value || "";         // the chosen option, or the first (a page shows the first by default)
   const num = (id, d = 0) => { const v = Number($(id).value); return Number.isFinite(v) ? v : d; };
@@ -304,15 +306,47 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
   }
   const defaultText = () => `C ${chart?.instrument === "guitar" ? "Major pentatonic" : "Major"}`;
 
-  // ---------------------------------------------------------------- tempo from beats
+  // ---------------------------------------------------------------- tempo from beats: load, review, apply
+  function showBeats() {
+    const list = $("ed-bl");
+    list.replaceChildren();
+    if (!bl) { $("ed-bl-report").textContent = "No beats loaded."; return; }
+    const bars = [];
+    let bar = 0, beat = 0;
+    bl.forEach((b, i) => {
+      if (b.down) { bar++; beat = 1; } else beat++;
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = `${clock(b.t)}: ${bar ? `bar ${bar} beat ${beat}` : "lead-in"}${b.down ? " (starts a bar)" : ""}`;
+      list.append(o);
+    });
+    blSel = Math.max(0, Math.min(bl.length - 1, blSel));
+    list.value = String(blSel);
+    $("ed-bl-report").textContent = be.report(bl).text;
+  }
+  function loadBeats(list, what) {
+    bl = list; blSel = 0; blHist = [];
+    showBeats();
+    status(`${what} ${be.report(bl).text} Review them, then press Apply.`);
+  }
+  const editBeats = (fn) => {
+    try {
+      if (!bl) throw new ChartError("Load a beat list or make an estimate first.");
+      const before = bl, r = fn(bl);
+      const next = r.beats ?? r;
+      blHist.push(before); bl = next;
+      showBeats();
+      status(r.text ?? be.report(bl).text);
+    } catch (e) { fail(e); }
+  };
+  const perOpts = () => ({ perBar: num("ed-perbar", 4), firstDownbeat: num("ed-first", 1) });
   async function useBeatList() {
     try {
       need();
       const file = $("ed-beats").files?.[0];
       if (!file) throw new ChartError("Choose a beat list file first (made by Beat This!, or one beat time per line).");
       const beats = parseBeats(await file.text());
-      const map = tempoMapFromBeats(beats, { tolerance: num("ed-tol", 40) / 1000, perBar: num("ed-perbar", 4), firstDownbeat: num("ed-first", 1) });
-      change(() => { applyTempoMap(chart, map); if (chart.end < beats.at(-1).t) chart.end = Math.ceil(beats.at(-1).t + 2); return `Tempo mapped from ${beats.length} beats: ${map.notes.join("; ")}. Play it to check.`; });
+      loadBeats(flagBeats(beats, perOpts()), `${beats.length} beats loaded.`);
     } catch (e) { fail(e); }
   }
   async function estimate() {
@@ -322,12 +356,25 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
       status("Listening for the beat…");
       const x = prepareAudio(audio.channels, audio.rate, "none");
       const est = estimateBeats(x, 18750, { bpmRange: [num("ed-bmin", 70), num("ed-bmax", 180)] });
-      const map = tempoMapFromBeats(est.beats, { tolerance: num("ed-tol", 40) / 1000, perBar: num("ed-perbar", 4), firstDownbeat: num("ed-first", 1) });
-      change(() => {
-        applyTempoMap(chart, map);
-        return `Rough estimate: about ${est.bpm.toFixed(1)} BPM, ${est.beats.length} beats found (${Math.round(est.confidence * 100)}% sure). ${map.notes.join("; ")}. This is a guess; play it with clicks on, and use a Beat This! list for a better map.`;
-      });
+      loadBeats(flagBeats(est.beats, perOpts()), `Rough estimate (${Math.round(est.confidence * 100)}% sure). This is a guess; a Beat This! list is better.`);
     } catch (e) { fail(e); }
+  }
+  function applyBeats() {
+    try {
+      need();
+      if (!bl) throw new ChartError("Load a beat list or make an estimate first.");
+      const map = tempoMapFromBeats(bl, { mode: $("ed-bl-mode").value || "fit", tolerance: num("ed-tol", 40) / 1000 });
+      change(() => { applyTempoMap(chart, map); if (chart.end < bl.at(-1).t) chart.end = Math.ceil(bl.at(-1).t + 2); return `Tempo mapped: ${map.notes.join("; ")}. Bar 1 starts at ${clock(map.origin)}. Play it with the clicks on to check.`; });
+    } catch (e) { fail(e); }
+  }
+  const blIndex = () => Number($("ed-bl").value || blSel) || 0;
+  const blHead = () => { blSel = blIndex(); if (bl?.[blSel]) { head = bl[blSel].t; showPos(); } };
+  function snapBeats() {
+    editBeats((b) => {
+      if (!audio) throw new ChartError("Choose your music file first (in Listen).");
+      const r = be.snapToOnsets(b, prepareAudio(audio.channels, audio.rate, "none"));
+      return { beats: r.beats, text: `${r.moved} of ${b.length} beats moved to a nearby sound. ${be.report(r.beats).text}` };
+    });
   }
 
   // ---------------------------------------------------------------- chords from text
@@ -492,6 +539,22 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
   on("ed-undo", "click", () => onKey({ key: "z", ctrlKey: true })); on("ed-redo", "click", () => onKey({ key: "y", ctrlKey: true }));
   on("ed-set-bpm", "click", setTempo); on("ed-set-sig", "click", setSig); on("ed-set-scale", "click", setScale);
   on("ed-use-beats", "click", useBeatList); on("ed-estimate", "click", estimate);
+  on("ed-bl", "change", blHead);
+  on("ed-bl-halve", "click", () => editBeats((b) => be.halve(b)));
+  on("ed-bl-double", "click", () => editBeats((b) => be.double(b)));
+  on("ed-bl-repair", "click", () => editBeats((b) => { const r = be.repair(b); return { beats: r.beats, text: `${r.filled} skipped beat${r.filled === 1 ? "" : "s"} filled, ${r.dropped} doubled beat${r.dropped === 1 ? "" : "s"} dropped. ${be.report(r.beats).text}` }; }));
+  on("ed-bl-snap", "click", snapBeats);
+  on("ed-bl-meter", "change", () => { const m = Number($("ed-bl-meter").value) || null; if (m) editBeats((b) => be.setMeter(b, m)); });
+  on("ed-bl-first", "click", () => editBeats((b) => be.setFirstDownbeat(b, blIndex(), Number($("ed-bl-meter").value) || null)));
+  on("ed-bl-toggle", "click", () => editBeats((b) => be.toggleDown(b, blIndex())));
+  on("ed-bl-delete", "click", () => editBeats((b) => be.removeBeat(b, blIndex())));
+  on("ed-bl-add", "click", () => editBeats((b) => be.addBeat(b, at(head))));
+  on("ed-bl-earlier", "click", () => editBeats((b) => be.moveBeat(b, blIndex(), -0.01)));
+  on("ed-bl-later", "click", () => editBeats((b) => be.moveBeat(b, blIndex(), 0.01)));
+  on("ed-bl-undo", "click", () => { const p = blHist.pop(); if (!p) return status("Nothing to undo in the beats."); bl = p; showBeats(); status(`Undone. ${be.report(bl).text}`); });
+  on("ed-bl-apply", "click", applyBeats);
+  on("ed-bl-discard", "click", () => { bl = null; blHist = []; showBeats(); status("The beats were discarded."); });
+  on("ed-bl-play", "click", () => { try { if (!bl) throw new ChartError("Load a beat list or make an estimate first."); const from = bl[blIndex()]?.t ?? 0; player.play({ plan: be.clickPlan(bl, from), from, end: bl.at(-1).t + 1, audio: $("ed-p-audio").checked ? audio : null, onEnd: () => say("Finished.") }); say(`Playing the beats from ${clock(from)}.`); } catch (e) { fail(e); } });
   on("ed-put-text", "click", putText);
   on("ed-sec-save", "click", saveSec); on("ed-copy", "click", copyBars); on("ed-paste", "click", () => { try { need(); pasteAt(clip, "Copied bars"); } catch (e) { fail(e); } });
   on("ed-sec-drop", "click", dropSection); on("ed-sec-delete", "click", deleteSection); on("ed-arrange", "click", layOut);

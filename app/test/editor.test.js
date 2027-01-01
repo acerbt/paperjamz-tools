@@ -151,7 +151,10 @@ test("a tempo map from a beat list file replaces the tempo and bars", async () =
   const text = Array.from({ length: 24 }, (_, i) => `${(0.5 + i * 0.4).toFixed(3)}\t${(i % 4) + 1}`).join("\n");
   els["ed-beats"].files = [{ name: "song.beats", text: async () => text }];
   await els["ed-use-beats"].click();
-  assert.match(said.at(-1), /Tempo mapped from 24 beats.*1 tempo stretch, 150\.0 to 150\.0 BPM, 6 bars/);
+  assert.match(said.at(-1), /24 beats loaded.*Review them, then press Apply/);
+  assert.equal(itemsOf(ed.chart, "tempo")[0].bpm, 120);                   // nothing changes until Apply
+  await els["ed-bl-apply"].click();
+  assert.match(said.at(-1), /Tempo mapped: 1 tempo change, 150\.0 to 150\.0 BPM, 6 bars/);
   assert.equal(ed.chart.origin, 0.5);
   assert.equal(itemsOf(ed.chart, "tempo").length, 1);
   els["ed-beats"].files = [{ name: "x.beats", text: async () => "0.5\n0.55\n0.6\n0.65" }];
@@ -234,4 +237,34 @@ test("a refused insert does not move the playhead", async () => {
   await els["ed-add-chord"].click();
   assert.equal(itemsOf(ed.chart, "chord").length, 0);
   assert.match(els["ed-pos"].textContent, /Playhead 0:00\.000/);
+});
+
+
+test("review the beats: fix the meter, halve, repair, undo, then apply in another style", async () => {
+  const { els, said, ed } = page(createFakeHost({}));
+  await els["ed-new"].click();
+  const times = Array.from({ length: 33 }, (_, i) => 1 + i * 0.25 + (i > 16 ? (i - 16) * 0.05 : 0));       // 240 BPM, slowing to 200 after a while
+  els["ed-beats"].files = [{ name: "x.beats", text: async () => times.map((t) => t.toFixed(3)).join("\n") }];
+  await els["ed-use-beats"].click();
+  assert.equal(optionTexts(els["ed-bl"]).length, 33);
+  assert.match(optionTexts(els["ed-bl"])[0], /0:01\.000: bar 1 beat 1 \(starts a bar\)/);
+  assert.match(els["ed-bl-report"].textContent, /about 200\.0 BPM \(200\.0 to 240\.0\).*looks fast/);
+  await els["ed-bl-halve"].click();
+  assert.equal(optionTexts(els["ed-bl"]).length, 17);
+  assert.match(els["ed-bl-report"].textContent, /about 1[02]\d\.\d BPM/);
+  els["ed-bl-meter"].value = "3"; await els["ed-bl-meter"].fire("change");
+  assert.match(els["ed-bl-report"].textContent, /3 beats to a bar/);
+  await els["ed-bl-undo"].click();
+  assert.match(els["ed-bl-report"].textContent, /2 beats to a bar/);
+  els["ed-bl"].value = "2"; await els["ed-bl"].fire("change");
+  await els["ed-bl-first"].click();
+  assert.match(optionTexts(els["ed-bl"])[0], /lead-in/);
+  assert.match(optionTexts(els["ed-bl"])[2], /bar 1 beat 1 \(starts a bar\)/);
+  els["ed-bl-mode"].value = "constant";
+  await els["ed-bl-apply"].click();
+  assert.equal(itemsOf(ed.chart, "tempo").length, 1);
+  assert.equal(ed.chart.origin, times[4]);
+  await els["ed-bl-discard"].click();
+  await els["ed-bl-apply"].click();
+  assert.match(said.at(-1), /Load a beat list or make an estimate first/);
 });

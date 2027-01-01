@@ -105,3 +105,21 @@ and, later if wanted, MIDI files you already have (the Python `compose` tool rea
 One stream of audio at 18,750 Hz (a long song takes two slots); no two-stream guitar songs yet; no tempo editing for events already placed (they keep
 their seconds); the window is tested headless with a simulated library, and the C# host change for `Charts\*.pjchart.json` needs nothing new (the file
 name fits the existing rule).
+
+
+## Reviewing the beats before they change the chart
+
+"Load this beat list to review" and "Estimate from my music, to review" no longer touch the chart. They fill the list under "Beats under review", with a report (beat count, BPM and its range, beats to a bar, first downbeat, uneven gaps). Fix the list, then press "Apply these beats to the chart" (one undo step in the chart). "Discard them" throws the list away.
+
+Fixes, each with its own undo ("Undo the last beat change"):
+
+- Halve / Double the tempo: the detector chose the wrong metrical level. Halving keeps every second beat from the first downbeat; doubling adds a beat halfway between each pair.
+- Repair skipped and doubled beats: fills a gap of two or more beats evenly, drops a beat closer than 55 percent of the usual spacing (never a bar start).
+- Beats to a bar: re-marks bar starts every N beats from the first downbeat (2 to 12; needed for 6/8, 5/4 and the like).
+- Make the selected beat the start of bar 1; start or end a bar at the selected beat; delete a beat; add a beat at the playhead; move the selected beat 10 ms earlier or later.
+- Snap beats to sounds in my music: each beat moves to the strongest sound onset within 30 ms (needs the music file chosen in Listen).
+- Listen to the beats: clicks on every beat, a higher click on bar starts, from the selected beat (with your music if "with music" is on).
+
+Tempo changes to make when applying: follow the music (stretches of steady tempo, the default), one tempo per bar, a tempo for every beat, or one tempo for the whole song (a least-squares fit).
+
+The design (analyse, report, review, apply; half/double; meter override; snapping) follows what REAPER's beat-mapping tools do. ReaWarp is GPL-3.0-or-later and this repository is MIT, so none of its code was read or used; only the ideas its README describes.

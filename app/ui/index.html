@@ -133,12 +133,23 @@
           <input id="ed-perbar" type="number" min="1" max="16" value="4"></p>
         <p><label for="ed-first">The first bar starts on beat number</label>
           <input id="ed-first" type="number" min="1" max="16" value="1"></p>
-        <p><button id="ed-use-beats" type="button">Use this beat list</button></p>
+        <p><button id="ed-use-beats" type="button">Load this beat list to review</button></p>
         <p><label for="ed-bmin">Estimate: slowest tempo to look for</label>
           <input id="ed-bmin" type="number" min="40" max="200" value="70"></p>
         <p><label for="ed-bmax">Estimate: fastest tempo to look for</label>
           <input id="ed-bmax" type="number" min="60" max="300" value="180"></p>
-        <p><button id="ed-estimate" type="button">Estimate from my music</button></p>
+        <p><button id="ed-estimate" type="button">Estimate from my music, to review</button></p>
+        <p><label for="ed-bl">Beats under review (Up and Down move between them; the playhead follows; nothing changes in the chart until you press Apply)</label>
+          <select id="ed-bl" size="8"></select></p>
+        <p id="ed-bl-report" role="status">No beats loaded.</p>
+        <p><label for="ed-bl-mode">Tempo changes to make</label>
+          <select id="ed-bl-mode"><option value="fit">Follow the music (stretches of steady tempo)</option><option value="bar">One tempo per bar</option><option value="beat">A tempo for every beat</option><option value="constant">One tempo for the whole song</option></select></p>
+        <p><label for="ed-bl-meter">Beats to a bar</label>
+          <select id="ed-bl-meter"><option value="">As found</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="12">12</option></select></p>
+        <p><button id="ed-bl-halve" type="button">Halve the tempo</button> <button id="ed-bl-double" type="button">Double the tempo</button> <button id="ed-bl-repair" type="button">Repair skipped and doubled beats</button> <button id="ed-bl-snap" type="button">Snap beats to sounds in my music</button></p>
+        <p><button id="ed-bl-first" type="button">Make the selected beat the start of bar 1</button> <button id="ed-bl-toggle" type="button">Start or end a bar at the selected beat</button> <button id="ed-bl-delete" type="button">Delete the selected beat</button> <button id="ed-bl-add" type="button">Add a beat at the playhead</button></p>
+        <p><button id="ed-bl-earlier" type="button">Move the selected beat 10 ms earlier</button> <button id="ed-bl-later" type="button">Move the selected beat 10 ms later</button> <button id="ed-bl-undo" type="button">Undo the last beat change</button> <button id="ed-bl-play" type="button">Listen to the beats</button></p>
+        <p><button id="ed-bl-apply" type="button">Apply these beats to the chart</button> <button id="ed-bl-discard" type="button">Discard them</button></p>
       </fieldset>
       <fieldset><legend>Chords from text</legend>
         <p><label for="ed-text">Chord chart: bars separated by | or one bar per word; % repeats a bar; - holds the chord; key=Am sets the scale</label>
