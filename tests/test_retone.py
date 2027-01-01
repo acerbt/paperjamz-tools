@@ -180,3 +180,15 @@ def test_dir_route_refuses_what_would_not_fit_the_slot(tmp_path):
     wavio.write_wav(str(tmp_path / "stream00.wav"), [int(9000 * math.sin(i / 7)) for i in range(9375 * 300)], 9375)     # 300 s is about 1.4 MB, more than the whole slot
     with pytest.raises(retone.RetoneError, match="over the guitar's instrument slot"):
         retone.build_from_dir(d, str(tmp_path))
+
+
+def test_dir_route_accepts_numbered_names_and_one_gain(tmp_path):
+    from paperjamz import wavio
+    d = make_instrument()
+    for i, a in ((0, 2500), (1, 1200)):
+        wavio.write_wav(str(tmp_path / ("s%02d_major_strum1_ds3.wav" % i)), _tone(3000 + 500 * i, 300, a), 9375)
+    out, rep = retone.build_from_dir(d, str(tmp_path), gain="match")
+    assert [p["index"] for p in rep["replaced"]] == [0, 1]
+    assert rep["gain_db"] > 0                                           # they were quieter than the sounds they replace, so brought up together
+    _, rep0 = retone.build_from_dir(d, str(tmp_path))
+    assert rep0["gain_db"] == 0.0 and rep0["gain_mode"] == "none"

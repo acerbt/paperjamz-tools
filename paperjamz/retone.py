@@ -208,19 +208,20 @@ def build_from_render(d, x, rate, layout, gain="match", limit=0.98, fade_ms=30.0
     return out, report
 
 
-def build_from_dir(d, folder, title=None, new_guid=False):
+def build_from_dir(d, folder, title=None, new_guid=False, gain="none", limit=0.98):
     """The plain input/output route: replace chosen sounds with WAV files, one file per sound, and leave everything else exactly as it was.
-    Files are named like `extract` names them (`jamcaster_stream07.wav`, or just `stream07.wav`); any sound without a file, and the
+    Files are named like `extract` names them (`jamcaster_stream07.wav`, or just `stream07.wav`), or start with the number (`s07_anything.wav`); any sound without a file, and the
     two metronome clicks, are kept as they are. A file may be any rate and length (it is brought to 9375 Hz, mono); the note table,
-    which sound each key plays and its pitch ratio are untouched. Levels are used as given (no gain); a sample beyond full scale is clipped
-    and reported. Returns (new .pji bytes, report)."""
+    which sound each key plays and its pitch ratio are untouched. gain: "none" (levels as given, the default), "match" (one gain for all the
+    replaced sounds so that together they are as loud, by RMS, as the originals they replace) or a number of decibels; either way one gain for
+    everything, lowered further if anything would clip. Returns (new .pji bytes, report)."""
     import os
     import re
     np, signal = _np()
     m = _model(d)
     found = {}
     for name in sorted(os.listdir(folder)):
-        mm = re.search(r"stream(\d+)\.wav$", name, re.I)
+        mm = re.search(r"stream(\d+)\.wav$", name, re.I) or re.match(r"s(\d+)[_.\-]", name, re.I)
         if mm:
             i = int(mm.group(1))
             if i in found:
@@ -237,13 +238,31 @@ def build_from_dir(d, folder, title=None, new_guid=False):
     if not found:
         raise RetoneError("the only files are the metronome clicks, which are always kept as they are")
     streams = [dict(s) for s in m["streams"]]
-    per = []
+    ys = {}
     for i, name in sorted(found.items()):
         x, rate = read_wav(os.path.join(folder, name))
         if len(x) < 64:
             raise RetoneError("%s is too short to be a sound" % name)
         g = math.gcd(9375, rate)
         y = x if rate == 9375 else signal.resample_poly(x, 9375 // g, rate // g)
+        n0 = m["streams"][i]["nsamples"]
+        if y is not x and 0 < abs(len(y) - n0) <= 8:       # a sample or two off from resampling: keep the original length exactly
+            y = y[:n0] if len(y) > n0 else np.concatenate([y, np.zeros(n0 - len(y))])
+        ys[i] = y
+    allnew = np.concatenate([ys[i] for i in sorted(ys)])
+    allold = np.concatenate([_pcm(np, m["streams"][i]) for i in sorted(ys)])
+    rms_new, rms_old = float(np.sqrt(np.mean(allnew ** 2))), float(np.sqrt(np.mean(allold ** 2)))
+    if rms_new < 1e-5:
+        raise RetoneError("the files are silent (nothing louder than -100 dB)")
+    k = rms_old / rms_new if gain == "match" else 1.0 if gain == "none" else 10 ** (float(gain) / 20.0)
+    k_wanted = k
+    peak = float(np.max(np.abs(allnew))) * k
+    limited = peak > limit and gain != "none"
+    if limited:
+        k *= limit / peak
+    per = []
+    for i, name in sorted(found.items()):
+        y = ys[i] * k
         over = int(np.sum(np.abs(y) > 1.0))
         pcm = [int(v) for v in np.clip(np.round(y * 32767.0), -32768, 32767)]
         data = adpcm.encode_frames(pcm)
@@ -251,7 +270,8 @@ def build_from_dir(d, folder, title=None, new_guid=False):
         ref = np.array(pcm, dtype=np.float64)
         snr = 10 * math.log10((float(np.sum(ref ** 2)) or 1e-9) / (float(np.sum((ref - back) ** 2)) or 1e-9))
         per.append(dict(index=i, file=name, seconds=len(pcm) / 9375.0, was_seconds=m["streams"][i]["nsamples"] / 9375.0, clipped=over,
-                        peak_db=_db(float(np.max(np.abs(y)))), adpcm_snr_db=snr))
+                        peak_db=_db(float(np.max(np.abs(y)))), rms_db=_db(float(np.sqrt(np.mean(y ** 2)))),
+                        was_rms_db=_db(float(np.sqrt(np.mean(_pcm(np, m["streams"][i]) ** 2)))), adpcm_snr_db=snr))
         streams[i] = dict(rate=9375, nsamples=len(pcm), data=data)
     model = dict(m, streams=streams)
     if title is not None:
@@ -272,4 +292,7 @@ def build_from_dir(d, folder, title=None, new_guid=False):
     warnings += ["%s: %d samples were beyond full scale and were clipped" % (p["file"], p["clipped"]) for p in per if p["clipped"]]
     warnings += ["%s is %.1f s long, %.1f s longer than the sound it replaces; the file grew to %d bytes of %d" % (p["file"], p["seconds"], p["seconds"] - p["was_seconds"], len(out), GUITAR_SLOT_BYTES)
                  for p in per if p["seconds"] > p["was_seconds"] + 0.5]
-    return out, dict(bytes=len(out), slot_bytes=GUITAR_SLOT_BYTES, original_bytes=len(d), replaced=per, kept=[i for i in range(len(m["streams"])) if i not in found], warnings=warnings)
+    if limited:
+        warnings.append("the loudest sound would have clipped, so every sound was turned down together by %.1f dB" % (_db(k_wanted) - _db(k)))
+    return out, dict(bytes=len(out), slot_bytes=GUITAR_SLOT_BYTES, original_bytes=len(d), replaced=per, kept=[i for i in range(len(m["streams"])) if i not in found],
+                     gain_db=_db(k), gain_mode=str(gain), limited=limited, warnings=warnings)

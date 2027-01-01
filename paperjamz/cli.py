@@ -78,14 +78,16 @@ def cmd_retone_dir(a):
         raise SystemExit("%s already exists; nothing is overwritten" % a.out)
     d = open(a.instrument, "rb").read()
     try:
-        out, rep = retone.build_from_dir(d, a.folder, title=a.title, new_guid=a.new_guid)
+        gain = a.gain if a.gain in ("match", "none") else float(a.gain)
+        out, rep = retone.build_from_dir(d, a.folder, title=a.title, new_guid=a.new_guid, gain=gain)
     except retone.RetoneError as e:
         raise SystemExit("not built: %s" % e)
     open(a.out, "wb").write(out)
     print("%s  %d bytes (original %d, slot %d)" % (a.out, rep["bytes"], rep["original_bytes"], rep["slot_bytes"]))
     print("replaced %d sounds; kept %d as they were (including the clicks)" % (len(rep["replaced"]), len(rep["kept"])))
+    print("gain %+.1f dB (%s)" % (rep["gain_db"], rep["gain_mode"]))
     for p in rep["replaced"]:
-        print("%5d  %-32s %5.2f s (was %5.2f)  peak %6.1f dB  4-bit SNR %5.1f dB" % (p["index"], p["file"], p["seconds"], p["was_seconds"], p["peak_db"], p["adpcm_snr_db"]))
+        print("%5d  %-32s %5.2f s (was %5.2f)  rms %6.1f dB (was %6.1f)  peak %6.1f dB  4-bit SNR %5.1f dB" % (p["index"], p["file"], p["seconds"], p["was_seconds"], p["rms_db"], p["was_rms_db"], p["peak_db"], p["adpcm_snr_db"]))
     for w in rep["warnings"]:
         print("WARNING:", w)
     print("Nothing was sent to any unit.")
@@ -576,6 +578,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_retone_build)
     p = sub.add_parser("retone-dir", help="rebuild a guitar .pji with some sounds replaced by WAV files (one per sound, named like stream07.wav); the rest is kept")
     p.add_argument("instrument"); p.add_argument("folder"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--gain", default="none", help="none (levels as given, default), match (as loud overall as the sounds replaced), or a number of decibels")
     p.add_argument("--title"); p.add_argument("--new-guid", action="store_true")
     p.set_defaults(fn=cmd_retone_dir)
     p = sub.add_parser("verify", help="parse and rebuild; check byte-identical"); p.add_argument("paths", nargs="+")
