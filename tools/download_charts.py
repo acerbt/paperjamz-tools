@@ -51,6 +51,11 @@ def problem(path):
         return str(e)
 
 
+def pjs_name(path):
+    """A bare song file served under a .zip name is saved with a .pjs name."""
+    return path[:-4] + ".pjs" if path.lower().endswith(".zip") else path
+
+
 def intact(path):
     return problem(path) is None
 
@@ -73,8 +78,11 @@ def fetch(url, dest, tries=3, reject_dir=None):
                     return "not a valid chart zip, kept in %s for a look: %s" % (os.path.basename(reject_dir), why)
                 os.remove(tmp)
                 return "not a valid chart zip: " + why
+            if open(tmp, "rb").read(4) == b"PJS*":
+                os.replace(tmp, pjs_name(dest))
+                return "ok (a song file, not zipped; saved as .pjs)"
             os.replace(tmp, dest)
-            return "ok (a song file, not zipped)" if open(dest, "rb").read(4) == b"PJS*" else "ok"
+            return "ok"
         except urllib.error.HTTPError as e:
             if e.code in (403, 404):
                 return "missing on the server (HTTP %d)" % e.code
@@ -107,16 +115,24 @@ def main():
     rows, counts = [], {}
     for i, (s, name) in enumerate(todo, 1):
         dest = os.path.join(a.folder, name)
-        if os.path.exists(dest) and intact(dest):
+        if os.path.exists(dest) and open(dest, "rb").read(4) == b"PJS*" and intact(dest):
+            os.replace(dest, pjs_name(dest))                      # saved by an earlier run under the .zip name
+            res = "renamed to .pjs"
+        elif os.path.exists(pjs_name(dest)) and intact(pjs_name(dest)):
+            res = "already saved"
+        elif os.path.exists(dest) and intact(dest):
             res = "already saved"
         else:
             res = fetch(a.base + name, dest, reject_dir=os.path.join(a.folder, "_rejected") if a.keep_invalid else None)
             time.sleep(a.delay)
         size, digest = "", ""
-        if os.path.exists(dest) and res.startswith(("ok", "already saved")):
+        if not os.path.exists(dest) and os.path.exists(pjs_name(dest)):
+            dest, name = pjs_name(dest), os.path.basename(pjs_name(dest))
+        if os.path.exists(dest) and res.startswith(("ok", "already saved", "renamed")):
             b = open(dest, "rb").read()
             size, digest = len(b), hashlib.sha256(b).hexdigest()
-        counts[res.split(":")[0].split(" (")[0]] = counts.get(res.split(":")[0].split(" (")[0], 0) + 1
+        key = res.split(":")[0].split(" (")[0]
+        counts[key] = counts.get(key, 0) + 1
         rows.append([s["id"], s["title"], s["artist"], name, size, digest, res])
         print("%d/%d  %s - %s: %s" % (i, len(todo), s["title"], s["artist"], res), flush=True)
     with open(os.path.join(a.folder, "manifest.csv"), "w", newline="", encoding="utf-8") as f:

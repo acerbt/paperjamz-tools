@@ -120,3 +120,7 @@ folder out of the repository.
 `--keep-invalid` keeps a download that fails the checks, byte for byte, in `FOLDER\_rejected` (instead of discarding it) and prints why
 (not a zip, with its first bytes; more or fewer than one file inside; damaged entry). The reason is also written to `manifest.csv`. Run
 it again on the same folder with `--only "title"` to fetch just the odd one out.
+
+A bare song file served under a `.zip` name (see `docs/CHART_ZIP.md`) is saved by `download_charts.py` with a `.pjs` name instead. A file an earlier run
+already saved under the `.zip` name is renamed on the next run, and the manifest lists the new name. (The app itself still keeps such a file under
+the name it was served as; it reads either form.)
