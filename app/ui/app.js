@@ -441,17 +441,23 @@ const make = host ? initMake({ $, host, say: (t) => say(t), onSaved: () => resca
 if (!make) $("mk-section").hidden = true;
 initCatalog({ $, host, say: (t) => say(t), onChart: () => { make?.refresh(); editor?.refresh(); } });
 make?.refresh();
-const editor = host ? initEditor({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}) }) : null;
+const editorUi = { dialog: null };      // filled in once the workspace exists (below)
+const editor = host ? initEditor({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}), dialog: (id, focus) => editorUi.dialog?.(id, focus) }) : null;
 if (!host) $("ed-section").hidden = true;
 editor?.refresh();
 if (editor) {
-  // The chart editor is its own keyboard workspace (ui/workspace.js): F6 between panels, Tab inside one.
+  // The chart editor is its own keyboard workspace (ui/workspace.js): the events list is the arrange view, and every other part of
+  // the editor is a dialog opened by one key from it.
+  const D = (key, id, onOpen) => ({ key, el: $(id), onOpen });
   const ws = createWorkspace({
-    root: $("ed-app"), panels: [...document.querySelectorAll("#ed-app [data-panel]")], launcher: $("ed-launch"), first: $("ed-list"),
+    root: $("ed-app"), first: $("ed-list"), launcher: $("ed-launch"), help: $("ed-d-help"),
+    dialogs: [D("o", "ed-d-open"), D("g", "ed-d-go"), D("i", "ed-d-insert"), D("t", "ed-d-tempo"), D("s", "ed-d-sections"), D("c", "ed-d-chords"),
+      D("m", "ed-d-music"), D("b", "ed-d-beat", () => editor.refreshBeatThis()), D("r", "ed-d-review"), D("l", "ed-d-listen"), D("f", "ed-d-file")],
     start: () => (editor.chart ? $("ed-list") : $("ed-src")),
     extra: (e) => { if (e.key === "F9" && !e.ctrlKey && !e.altKey) { editor.togglePlay(); return true; } return false; },
     onOpen: () => { editor.refresh(); editor.refreshBeatThis(); },
   });
+  editorUi.dialog = (id, focus) => ws.openDialog($(id), focus && $(focus));
   $("ed-launch").addEventListener("click", ws.open);
   $("ed-close").addEventListener("click", ws.close);
 }

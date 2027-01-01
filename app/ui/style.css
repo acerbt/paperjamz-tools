@@ -5,4 +5,4 @@ button { font: inherit; padding: .4rem .8rem; }
 
 /* The chart editor is its own workspace: a full-window layer above the page (the page underneath is inert while it is open). */
 #ed-app:not([hidden]) { position: fixed; inset: 0; z-index: 10; overflow: auto; padding: 1rem; background: Canvas; color: CanvasText; }
-#ed-app [data-panel]:focus, #ed-app [data-panel]:focus-within { outline: 3px solid Highlight; outline-offset: 2px; }
+#ed-app dialog { max-width: min(92vw, 60rem); max-height: 90vh; overflow: auto; }

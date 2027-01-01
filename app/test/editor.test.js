@@ -289,7 +289,7 @@ test("Beat This panel: shows what is there, installs the recommended build, then
   els["ed-audio"].files = [{ name: "song.wav" }];
   await els["ed-audio"].fire("change");
   await els["ed-bt-run"].click();
-  assert.match(said.at(-1), /Beat This found \d+ beats\. They are in the Beats under review panel.*Review them, then press Apply/);
+  assert.match(said.at(-1), /Beat This found \d+ beats\. Press R to review them.*Review them, then press Apply/);
   assert.ok(optionTexts(els["ed-bl"]).length >= 15);
   assert.equal(itemsOf(ed.chart, "tempo")[0].bpm, 120);
   els["ed-bl-mode"].value = "constant";

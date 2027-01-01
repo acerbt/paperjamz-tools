@@ -125,26 +125,37 @@ Tempo changes to make when applying: follow the music (stretches of steady tempo
 The design (analyse, report, review, apply; half/double; meter override; snapping) follows what REAPER's beat-mapping tools do. ReaWarp is GPL-3.0-or-later and this repository is MIT, so none of its code was read or used; only the ideas its README describes.
 
 
-## The editor is its own workspace (keyboard)
+## The editor is its own workspace, laid out like a DAW (keyboard)
 
-"Open the chart editor" turns the editor into a full-window workspace. While it is open the rest of the page is inert: nothing outside it is in the tab order or the screen reader's reach. It is marked as an application region, and divided into twelve panels (Events, Open or start a chart, Put things in at the playhead, The selected event, Tempo/time signature/scale, Copy/paste/sections, Chords from text, Tempo from the music, Beat This, Beats under review, Listen, Save).
+"Open the chart editor" opens a full-window workspace and makes the rest of the page inert (out of the tab order and the screen reader's reach). The workspace is one **arrange view**: the events list, which is the keyboard area where all the editing keys work, with the playhead position and the status line. Everything else is a dialog that one key opens from the arrange view. Dialogs are native modal `<dialog>` elements: focus stays inside, Tab cycles inside, Escape closes, and focus returns to the events list. Nothing is left in the tab order except the list.
 
-- **F6 / Shift+F6**: next / previous panel; focus lands on the panel itself and its name is read.
-- **Alt+1 to Alt+9, Alt+0**: straight to panel 1 to 10.
-- **Tab / Shift+Tab**: only between the controls of the current panel; they wrap round inside it.
-- **Escape**: back to the events list, where the editing keys work (listed in the workspace's own key help).
-- **F9**: play or stop from anywhere in the workspace.
-- "Close the chart editor" (Save panel) restores the page and returns focus to the button that opened it. The chart stays in memory if you reopen.
+| Key in the arrange view | Dialog |
+|---|---|
+| O | Open or start a chart |
+| G | Go to a time or bar, and the grid unit |
+| I | Put chords, strum cues, notes and markers in at the playhead (Enter inserts and moves on, so you can type a run of chords and press Escape at the end) |
+| Enter | The selected event's time and value |
+| T | Tempo, time signature and scale at the playhead |
+| S | Copy, paste and sections |
+| C | Chords from text |
+| M | Tempo from the music (beat list file, estimate) |
+| B | Beat This (install, find the beats) |
+| R | Beats under review (fix, listen, apply) |
+| L | Listen (your music file, offset, what to play) |
+| F | Save, build the song, close the editor |
+| F1 | The key list |
 
-Not verified: F6 is a browser shortcut in some webviews. The page cancels it, but if the native window's webview still takes it, use Alt+digits.
+Letters are commands only while the events list has focus, so typing in a dialog is never taken as a command. F9 plays or stops from anywhere in the workspace. Escape in the arrange view closes the editor; the chart stays in memory if you reopen it. The editing keys in the arrange view are unchanged (Up/Down or Left/Right between events, Page Up/Down by bars, Control+Page Up/Down by beats, Space to play, Delete, P to move, Control+C/V/Z/Y).
+
+Not verified in the real window: how the native webview treats showModal's focus handling and F1 (some webviews show their own help on F1; the page cancels it). Tested only with a simulated page.
 
 ## Beat This, installed and run from the app
 
-The Beat This panel asks the host (`host/PaperJamz.Host/BeatThis.cs`) to do the work; nothing runs until you press its button.
+The Beat This dialog (key B) asks the host (`host/PaperJamz.Host/BeatThis.cs`) to do the work; nothing runs until you press its button.
 
-1. **Install** (one press, several minutes): the host uses `uv` (found on the PATH, or on Windows downloaded once from github.com/astral-sh/uv and checked against the SHA-256 published beside it) to make a private Python 3.12 and a private environment in `Paper Jamz\BeatThis`, then installs PyTorch and the `beat-this` package from PyPI. Choose **CPU** (about 350 MB) or **GPU** (`uv --torch-backend=auto`, picks the build for the installed NVIDIA driver; about 2.5 GB). The panel recommends the GPU build only if `nvidia-smi` reports an NVIDIA GPU. After a GPU install the host checks that PyTorch can really use the GPU; if not, the install fails and says so. It never quietly becomes a CPU install. All sizes are approximate.
-2. **Find the beats**: your music (chosen in Listen) is written as a mono 22050 Hz WAV to `Paper Jamz\Analysis`, Beat This runs on exactly the processor chosen at install, the WAV is deleted, and the `.beats` file it wrote is read into the Beats under review panel. The first run downloads the model (about 80 MB) from the Beat This authors' server, into the private folder.
-3. If anything fails, the panel shows the step and the last lines of output; the chart and the review list are untouched. "Cancel the running job" stops the process.
+1. **Install** (one press, several minutes): the host uses `uv` (found on the PATH, or on Windows downloaded once from github.com/astral-sh/uv and checked against the SHA-256 published beside it) to make a private Python 3.12 and a private environment in `Paper Jamz\BeatThis`, then installs PyTorch and the `beat-this` package from PyPI. Choose **CPU** (about 350 MB) or **GPU** (`uv --torch-backend=auto`, picks the build for the installed NVIDIA driver; about 2.5 GB). The dialog recommends the GPU build only if `nvidia-smi` reports an NVIDIA GPU. After a GPU install the host checks that PyTorch can really use the GPU; if not, the install fails and says so. It never quietly becomes a CPU install. All sizes are approximate.
+2. **Find the beats**: your music (chosen in Listen) is written as a mono 22050 Hz WAV to `Paper Jamz\Analysis`, Beat This runs on exactly the processor chosen at install, the WAV is deleted, and the `.beats` file it wrote is read into the Beats under review dialog (key R). The first run downloads the model (about 80 MB) from the Beat This authors' server, into the private folder.
+3. If anything fails, the dialog shows the step and the last lines of output; the chart and the review list are untouched. "Cancel the running job" stops the process.
 
 `--offline` refuses the install and the first analysis. The private folder can be deleted to remove everything.
 

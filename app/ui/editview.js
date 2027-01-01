@@ -64,7 +64,7 @@ export function createPlayer() {
   };
 }
 
-export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser, player = createPlayer(), onSaved = () => {}, wait }) {
+export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser, player = createPlayer(), onSaved = () => {}, wait, dialog = (id, focus) => $(focus)?.focus?.() }) {
   let chart = null, selUid = null, head = 0, clip = null, audio = null, undo = [], redo = [], sources = new Map();
   let bl = null, blSel = 0, blHist = [];                                  // the beats under review
   const status = (t) => { $("ed-status").textContent = t; say(t); };
@@ -408,13 +408,13 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
   async function btRun() {
     if (btBusy) return status("A Beat This job is already running.");
     try {
-      if (!audio) throw new ChartError("Choose your music file first (in the Listen panel).");
+      if (!audio) throw new ChartError("Choose your music file first (press L for Listen).");
       btBusy = true;
       status("Preparing your music for Beat This…");
       const r = await bt.analyze(host, audio, { onUpdate: btShow, wait });
       btBusy = false;
       await btRefresh();
-      loadBeats(flagBeats(r.beats, perOpts()), `Beat This found ${r.beats.length} beats. They are in the Beats under review panel.`);
+      loadBeats(flagBeats(r.beats, perOpts()), `Beat This found ${r.beats.length} beats. Press R to review them.`);
     } catch (e) { btBusy = false; await btRefresh(); fail(e); } finally { btBusy = false; }
   }
   async function btCancel() {
@@ -557,7 +557,7 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
     if (!ctrl && !alt && k === "ArrowRight") return done(() => select(idx() + 1));
     if (!ctrl && !alt && k === " ") return done(() => (player.playing ? stop() : play()));
     if (!ctrl && !alt && k === "Delete") return done(removeSelected);
-    if (!ctrl && !alt && k === "Enter") return done(() => $("ed-sel-value").focus?.());
+    if (!ctrl && !alt && k === "Enter") return done(() => dialog("ed-d-event", "ed-sel-value"));
     if (!ctrl && !alt && k.toLowerCase() === "p") return done(() => nudge(shift ? -1 : 1));
   }
 

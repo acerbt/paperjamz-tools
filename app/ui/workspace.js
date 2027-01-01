@@ -1,23 +1,14 @@
-// The chart editor as its own keyboard workspace. While it is open, everything else on the page is inert (out of the tab order and out
-// of the screen reader's reach), the workspace is the only thing that can be reached, and it is divided into panels:
-//   F6 / Shift+F6   next / previous panel (the panel's name is read; focus is on the panel itself)
-//   Alt+1 to Alt+9, Alt+0   go straight to panel 1 to 10
-//   Tab / Shift+Tab   move between the controls of the current panel only, and wrap round inside it
-//   Escape   back to the events list, where the editing keys work (`extra` can add keys that work anywhere in the workspace)
-// Closing puts the page back and returns focus to the button that opened the workspace.
+// The chart editor as its own keyboard workspace, laid out like a DAW: one main "arrange" view (the events list, where the editing
+// keys work) and everything else in dialogs that a single key opens from it. While the workspace is open the rest of the page is
+// inert (out of the tab order and out of the screen reader's reach). Each dialog is a native modal <dialog>: focus stays inside it,
+// Escape closes it, and focus comes back to the arrange view.
+//   In the arrange view: a letter opens its dialog (see `dialogs`), F1 shows the key list, Escape closes the editor.
+//   Anywhere in the workspace: `extra` keys (F9 play/stop).
+// Closing the editor restores the page and puts focus back on the button that opened it.
 
-export const FOCUSABLE = 'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
-
-// The controls Tab may visit inside a panel: not disabled, not inside anything hidden.
-export function defaultFocusables(panel) {
-  return [...panel.querySelectorAll(FOCUSABLE)].filter((el) => !el.disabled && !el.closest("[hidden]"));
-}
-
-export function createWorkspace({ root, panels, launcher, first, start = () => first, extra = () => false, doc = document, focusables = defaultFocusables, onOpen = () => {}, onClose = () => {} }) {
-  let marks = [], opened = false;
-
-  const indexOf = (el) => panels.findIndex((p) => p === el || (p.contains && p.contains(el)));
-  const current = () => indexOf(doc.activeElement);
+export function createWorkspace({ root, first, launcher, dialogs, help, extra = () => false, start = () => first, doc = document, onOpen = () => {}, onClose = () => {} }) {
+  let marks = [], opened = false, current = null;
+  const byKey = new Map(dialogs.map((d) => [d.key.toLowerCase(), d]));
 
   // Everything on the page outside the workspace becomes inert: the siblings of the workspace and of each of its ancestors.
   function isolate() {
@@ -28,37 +19,45 @@ export function createWorkspace({ root, panels, launcher, first, start = () => f
     return out;
   }
 
-  function focusPanel(i) {
-    const p = panels[((i % panels.length) + panels.length) % panels.length];
-    p.focus();
-    p.scrollIntoView?.({ block: "nearest" });
-    return p;
+  function onDialogClosed() {
+    current = null;
+    first.focus();
   }
+
+  // `focus`: the control to focus in the dialog (else the browser focuses its first control).
+  function openDialog(el, focus = null) {
+    if (current) return false;
+    current = el;
+    el.addEventListener?.("close", onDialogClosed, { once: true });
+    if (el.showModal) el.showModal(); else el.open = true;
+    focus?.focus();
+    return true;
+  }
+
+  function closeDialog() {
+    if (!current) return false;
+    const el = current;
+    if (el.close) el.close();                       // fires "close", which puts focus back
+    else { el.open = false; onDialogClosed(); }
+    return true;
+  }
+
+  const openKey = (key, focus) => {
+    const d = byKey.get(String(key).toLowerCase());
+    if (!d) return false;
+    d.onOpen?.();
+    return openDialog(d.el, focus ?? d.focus?.());
+  };
 
   function onKey(e) {
     if (!opened) return false;
     if (extra(e)) { e.preventDefault?.(); return true; }
-    const k = e.key, none = !e.ctrlKey && !e.metaKey;
-    const stop = () => { e.preventDefault?.(); return true; };
-    if (k === "F6" && none && !e.altKey) { stop(); focusPanel((current() < 0 ? 0 : current()) + (e.shiftKey ? -1 : 1)); return true; }
-    if (e.altKey && none && !e.shiftKey && /^[0-9]$/.test(k)) {
-      const n = k === "0" ? 10 : Number(k);
-      if (n <= panels.length) { stop(); focusPanel(n - 1); return true; }
-      return false;
-    }
-    if (k === "Escape" && none && !e.altKey) {
-      if (doc.activeElement === first) return false;
-      stop(); first.focus(); return true;
-    }
-    if (k === "Tab" && none && !e.altKey) {
-      const i = current();
-      if (i < 0) { stop(); focusPanel(0); return true; }
-      const list = focusables(panels[i]), act = doc.activeElement, at = list.indexOf(act);
-      if (!list.length) return stop();
-      if (act === panels[i]) { stop(); (e.shiftKey ? list[list.length - 1] : list[0]).focus(); return true; }
-      if (!e.shiftKey && at === list.length - 1) { stop(); list[0].focus(); return true; }
-      if (e.shiftKey && at <= 0) { stop(); list[list.length - 1].focus(); return true; }
-    }
+    if (current) return false;                       // the dialog's own Tab trap and Escape apply
+    const k = e.key, plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    if (k === "F1" && !e.ctrlKey && !e.altKey) { e.preventDefault?.(); openDialog(help); return true; }
+    if (doc.activeElement !== first) return false;   // letters are commands only in the arrange view, so typing elsewhere is safe
+    if (plain && k === "Escape") { e.preventDefault?.(); close(); return true; }
+    if (plain && k.length === 1 && byKey.has(k.toLowerCase())) { e.preventDefault?.(); return openKey(k); }
     return false;
   }
 
@@ -74,6 +73,7 @@ export function createWorkspace({ root, panels, launcher, first, start = () => f
 
   function close() {
     if (!opened) return;
+    closeDialog();
     opened = false;
     doc.removeEventListener("keydown", onKey);
     for (const m of marks) m.inert = false;
@@ -83,5 +83,8 @@ export function createWorkspace({ root, panels, launcher, first, start = () => f
     launcher.focus();
   }
 
-  return { open, close, onKey, focusPanel, get isOpen() { return opened; } };
+  // Close buttons inside dialogs (data-close) work by click, so the mouse and a screen reader's "press" do the same as Escape.
+  root.addEventListener?.("click", (e) => { if (e.target?.closest?.("[data-close]")) closeDialog(); });
+
+  return { open, close, onKey, openDialog, openKey, closeDialog, get isOpen() { return opened; }, get dialogOpen() { return !!current; } };
 }
