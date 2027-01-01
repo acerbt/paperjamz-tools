@@ -30,6 +30,67 @@ def cmd_extract(a):
             print(p)
 
 
+def cmd_retone_reel(a):
+    import hashlib, json, os
+    from . import retone
+    d = open(a.instrument, "rb").read()
+    wav, layout = retone.make_reel(d, rate=a.rate, gap=a.gap)
+    os.makedirs(a.out, exist_ok=True)
+    base = os.path.splitext(os.path.basename(a.instrument))[0]
+    wp, jp = os.path.join(a.out, base + "_reel.wav"), os.path.join(a.out, base + "_reel.json")
+    for p in (wp, jp):
+        if os.path.exists(p):
+            raise SystemExit("%s already exists; move it or choose another folder (nothing is overwritten)" % p)
+    open(wp, "wb").write(wav)
+    json.dump(layout, open(jp, "w"), indent=1)
+    print(wp); print(jp)
+    print("%d sounds, %.0f s. Put the WAV in your DAW, run it through the tone, render the whole thing as one WAV at %d Hz, then use retone-build." % (len(layout["streams"]), layout["streams"][-1]["start"] + layout["streams"][-1]["seconds"], layout["rate"]))
+
+
+def cmd_retone_build(a):
+    import json, os
+    from . import retone
+    if os.path.exists(a.out):
+        raise SystemExit("%s already exists; nothing is overwritten" % a.out)
+    d = open(a.instrument, "rb").read()
+    layout = json.load(open(a.layout))
+    x, rate = retone.read_wav(a.render)
+    gain = a.gain if a.gain in ("match", "none") else float(a.gain)
+    try:
+        out, rep = retone.build_from_render(d, x, rate, layout, gain=gain, title=a.title, new_guid=a.new_guid)
+    except retone.RetoneError as e:
+        raise SystemExit("not built: %s" % e)
+    open(a.out, "wb").write(out)
+    print("%s  %d bytes (original %d, slot %d)" % (a.out, rep["bytes"], rep["original_bytes"], rep["slot_bytes"]))
+    print("gain %+.1f dB (%s)%s; lowest 4-bit signal-to-noise %.1f dB" % (rep["gain_db"], rep["gain_mode"], ", limited to avoid clipping" if rep["limited"] else "", rep["min_adpcm_snr_db"]))
+    print("sound   rms dB (was)     peak dB   tail dB")
+    for s in rep["streams"]:
+        print("%5d  %7.1f (%6.1f)  %8.1f  %8.1f" % (s["index"], s["rms_db"] + s["gain_db"], s["orig_rms_db"], s["peak_db"] + s["gain_db"], s["tail_db"] + s["gain_db"]))
+    for w in rep["warnings"]:
+        print("WARNING:", w)
+    print("Nothing was sent to any unit.")
+
+
+def cmd_retone_dir(a):
+    import os
+    from . import retone
+    if os.path.exists(a.out):
+        raise SystemExit("%s already exists; nothing is overwritten" % a.out)
+    d = open(a.instrument, "rb").read()
+    try:
+        out, rep = retone.build_from_dir(d, a.folder, title=a.title, new_guid=a.new_guid)
+    except retone.RetoneError as e:
+        raise SystemExit("not built: %s" % e)
+    open(a.out, "wb").write(out)
+    print("%s  %d bytes (original %d, slot %d)" % (a.out, rep["bytes"], rep["original_bytes"], rep["slot_bytes"]))
+    print("replaced %d sounds; kept %d as they were (including the clicks)" % (len(rep["replaced"]), len(rep["kept"])))
+    for p in rep["replaced"]:
+        print("%5d  %-32s %5.2f s (was %5.2f)  peak %6.1f dB  4-bit SNR %5.1f dB" % (p["index"], p["file"], p["seconds"], p["was_seconds"], p["peak_db"], p["adpcm_snr_db"]))
+    for w in rep["warnings"]:
+        print("WARNING:", w)
+    print("Nothing was sent to any unit.")
+
+
 def cmd_verify(a):
     bad = 0
     files = _files(a.paths)
@@ -503,6 +564,20 @@ def main(argv=None):
     p.add_argument("-o", "--out", default="pj_out")
     p.add_argument("--format", choices=("wav", "flac"), default="wav", help="lossless output format (default wav)")
     p.set_defaults(fn=cmd_extract)
+    p = sub.add_parser("retone-reel", help="lay every sound of a guitar .pji end to end on one WAV, to run through your own tone (needs numpy, scipy)")
+    p.add_argument("instrument"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--rate", type=int, default=48000); p.add_argument("--gap", type=float, default=4.0, help="seconds of silence after each sound (room for tails)")
+    p.set_defaults(fn=cmd_retone_reel)
+    p = sub.add_parser("retone-build", help="rebuild a guitar .pji from the rendered reel (writes a new file; never touches a unit)")
+    p.add_argument("instrument"); p.add_argument("render", help="the rendered reel, one WAV"); p.add_argument("--layout", required=True, help="the .json made by retone-reel")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("--gain", default="match", help="match (same overall loudness as the original, default), none, or a number of decibels")
+    p.add_argument("--title"); p.add_argument("--new-guid", action="store_true", help="give the new instrument its own identity instead of the original's")
+    p.set_defaults(fn=cmd_retone_build)
+    p = sub.add_parser("retone-dir", help="rebuild a guitar .pji with some sounds replaced by WAV files (one per sound, named like stream07.wav); the rest is kept")
+    p.add_argument("instrument"); p.add_argument("folder"); p.add_argument("-o", "--out", required=True)
+    p.add_argument("--title"); p.add_argument("--new-guid", action="store_true")
+    p.set_defaults(fn=cmd_retone_dir)
     p = sub.add_parser("verify", help="parse and rebuild; check byte-identical"); p.add_argument("paths", nargs="+")
     p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("render-song", help="strum a guitar song's chords through a guitar .pji (needs numpy)")

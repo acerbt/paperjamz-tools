@@ -76,6 +76,7 @@ python -m paperjamz extract "Paper Jamz/instruments/garage.pji" -o out/
 python -m paperjamz verify  "Paper Jamz"                 # rebuild everything, compare bytes
 python -m paperjamz render-song "Paper Jamz/songs/CheckItOut_guitar.pjs" "Paper Jamz/instruments/garage.pji" -o pp.wav
 python -m paperjamz render-kit  "Paper Jamz/instruments/jamcaster_kit_2.pji" -o grooves.wav
+# put your own recordings into a guitar instrument (docs/RETONE.md): retone-dir, or retone-reel then retone-build
 python -m paperjamz export-all "Paper Jamz" -o export                    # one folder per song (MIDI + FLAC audio) and per instrument, see docs/EXPORT.md
 python -m paperjamz export-all "Paper Jamz" -o export --no-instruments --song-audio wav    # choose categories and the audio format
 python -m paperjamz export-all "Paper Jamz" -o export --no-samples       # SFZ definitions only (nothing copyrighted in the output)
