@@ -6,19 +6,31 @@ const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s 
 const IN_OK = new Set([2, 3, 5]);   // UPLOAD, GETSTATUS, GETSTATE
 const OUT_OK = new Set([0, 4, 6]);  // DETACH, CLRSTATUS, ABORT. Never 1 (DNLOAD): the native host refuses it too.
 
-const SAFE_PATH = /^(Backups|Extracted|Charts|Songs)\/[A-Za-z0-9 ._-]+$/;
+const SAFE_PATH = /^(Backups|Extracted|Charts|Songs|Analysis)\/[A-Za-z0-9 ._-]+$/;
 const READ_DIRS = new Set(["Songs", "Instruments", "Extracted", "Backups", "Firmware", "Charts"]);
-const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware|Charts)\/[A-Za-z0-9 ._-]+$/;
+const READ_PATH = /^(Songs|Instruments|Extracted|Backups|Firmware|Charts|Analysis)\/[A-Za-z0-9 ._-]+$/;
 
 class Refused extends Error { constructor(m) { super(m); this.name = "RefusedError"; } }
 
 // Same write policy as the native host (Router.cs): on unless the program was started with --read-only; only the
 // guitar; only blocks 0x50..0x7FF (everything below 0x50000 is boot code, identification, firmware and information).
-export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {}, allowFirmware = false, pid = 0x000b, allowNet = true, network = {} } = {}) {
+export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrite = true, library = {}, allowFirmware = false, pid = 0x000b, allowNet = true, network = {}, beat = {} } = {}) {
   const open = new Map();
   const pids = new Map();
   const files = new Map(Object.entries(library)); // path ("Songs/x.pjs") -> bytes
   let next = 1;
+  // Beat This, simulated: the same calls and limits as host/PaperJamz.Host/BeatThis.cs. A job stays "running" for `polls` looks, then
+  // ends as `installOutcome` / `analyzeOutcome` ("done" or "failed"); the beat list it writes is a steady `bpm` four to a bar.
+  const bt = { installed: beat.installed ?? false, variant: beat.variant ?? "", weights: false, gpu: beat.gpu ?? "", polls: beat.polls ?? 1, bpm: beat.bpm ?? 120, installOutcome: beat.installOutcome ?? "done", analyzeOutcome: beat.analyzeOutcome ?? "done", job: { state: "idle", kind: "", step: "", output: "", log: [] }, left: 0, final: null };
+  const btLook = () => {
+    if (bt.job.state === "running" && bt.left-- <= 0) { bt.job = { ...bt.job, ...bt.final }; if (bt.final.onEnd) bt.final.onEnd(); }
+    return JSON.parse(JSON.stringify(bt.job));
+  };
+  const btStart = (kind, step, final) => {
+    if (bt.job.state === "running") throw new Refused("a Beat This job is already running");
+    bt.job = { state: "running", kind, step, output: "", log: [`== ${step}`] };
+    bt.left = bt.polls - 1; bt.final = final;
+  };
   const get = (h) => { const t = open.get(h); if (!t) throw new UsbError("no such handle"); return t; };
   const methods = {
     "host.info": async () => ({ platform: "simulated", version: "0", writeEnabled: allowWrite, firmwareWrite: allowFirmware, networkEnabled: allowNet }),
@@ -104,6 +116,36 @@ export function createFakeHost({ units = [new FakeUnit({ state: 0 })], allowWrit
       const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", d))].map((b) => b.toString(16).padStart(2, "0")).join("");
       return { ok: true, status: r.status, size: d.length, sha256: sha, saved: dest };
     },
+    "beat.status": async () => ({ installed: bt.installed, variant: bt.variant, torch: bt.installed ? "torch 2.x cuda " + (bt.variant === "gpu") : "", weights: bt.weights, gpu: { found: !!bt.gpu, name: bt.gpu }, uv: true, folder: "(simulated)", job: btLook() }),
+    "beat.install": async ({ variant }) => {
+      if (!allowNet) throw new Refused("this copy of the program was started with --offline");
+      if (variant !== "cpu" && variant !== "gpu") throw new Refused("the build must be cpu or gpu");
+      btStart("install", "Installing PyTorch", bt.installOutcome === "done"
+        ? { state: "done", log: ["Installed"], onEnd: () => { bt.installed = true; bt.variant = variant; } }
+        : { state: "failed", log: ["FAILED: PyTorch was installed but cannot use a GPU on this computer"] });
+      return { started: true };
+    },
+    "beat.analyze": async ({ input }) => {
+      if (!/^Analysis\/[A-Za-z0-9 ._-]+\.wav$/.test(input) || input.includes("..")) throw new Refused("the input must be a .wav file in the Analysis folder");
+      if (!bt.installed) throw new Refused("Beat This is not installed yet");
+      if (!allowNet && !bt.weights) throw new Refused("the first analysis downloads Beat This's model, and this copy of the program was started with --offline");
+      const wav = files.get(input);
+      if (!wav) throw new Refused("that audio file is not there");
+      const out = input.slice(0, -4) + ".beats";
+      if (files.has(out)) throw new Refused("a beat list with that name already exists");
+      const dv = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+      const seconds = dv.getUint32(40, true) / 2 / dv.getUint32(24, true);
+      btStart("analyze", "Finding the beats", bt.analyzeOutcome === "done"
+        ? { state: "done", output: out, log: ["Wrote " + out], onEnd: () => {
+            const lines = [];
+            for (let i = 0, t = 0.4; t < seconds; i++, t += 60 / bt.bpm) lines.push(`${t.toFixed(3)}\t${(i % 4) + 1}`);
+            files.set(out, new TextEncoder().encode(lines.join("\n") + "\n")); files.delete(input); bt.weights = true;
+          } }
+        : { state: "failed", log: ["FAILED: beat_this.exe stopped with code 1."], onEnd: () => files.delete(input) });
+      return { started: true };
+    },
+    "beat.job": async () => btLook(),
+    "beat.cancel": async () => { if (bt.job.state === "running") bt.job = { ...bt.job, state: "cancelled" }; return null; },
     "usb.close": async ({ handle }) => { const t = open.get(handle); open.delete(handle); pids.delete(handle); if (t) await t.close(); return null; },
   };
   return {

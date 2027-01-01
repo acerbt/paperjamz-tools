@@ -11,6 +11,7 @@ import { planPreview } from "../core/previewplan.js";
 import { readChart, prepareAudio, makeSongFromChart, songFileName } from "../core/convert.js";
 import { parseSong } from "../core/pjsong.js";
 import { readAll, saveFile, saveText } from "../core/files.js";
+import * as bt from "../core/beatthis.js";
 import { decodeWithBrowser } from "./makeview.js";
 
 const PART_OF_SIG = { PJSG: "guitar", PJSM: "mic", PJSD: "drums" };
@@ -63,7 +64,7 @@ export function createPlayer() {
   };
 }
 
-export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser, player = createPlayer(), onSaved = () => {} }) {
+export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser, player = createPlayer(), onSaved = () => {}, wait }) {
   let chart = null, selUid = null, head = 0, clip = null, audio = null, undo = [], redo = [], sources = new Map();
   let bl = null, blSel = 0, blHist = [];                                  // the beats under review
   const status = (t) => { $("ed-status").textContent = t; say(t); };
@@ -377,6 +378,49 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
     });
   }
 
+  // ---------------------------------------------------------------- Beat This (installed and run by the host)
+  let btBusy = false;
+  const btShow = (job) => {
+    $("ed-bt-log").value = (job.log ?? []).slice(-40).join("\n");
+    if (job.state === "running" && job.step) $("ed-bt-status").textContent = `${job.kind === "install" ? "Installing" : "Analysing"}: ${job.step}.`;
+  };
+  async function btRefresh() {
+    try {
+      const st = await host.call("beat.status", {});
+      $("ed-bt-status").textContent = bt.describeStatus(st);
+      if (!btBusy) $("ed-bt-variant").value = st.installed ? st.variant : bt.recommendedVariant(st);
+      $("ed-bt-run").disabled = !st.installed;
+      return st;
+    } catch (e) { $("ed-bt-status").textContent = `Could not ask the host about Beat This: ${e.message}`; return null; }
+  }
+  async function btInstall() {
+    if (btBusy) return status("A Beat This job is already running.");
+    btBusy = true;
+    try {
+      const variant = $("ed-bt-variant").value || "cpu";
+      status(`Installing the ${variant === "gpu" ? "GPU" : "CPU"} build of Beat This. This is a large download and can take several minutes; the window stays usable.`);
+      await bt.install(host, variant, { onUpdate: btShow, wait });
+      btBusy = false;
+      await btRefresh();
+      status("Beat This is installed. Choose your music in the Listen panel, then find the beats.");
+    } catch (e) { btBusy = false; await btRefresh(); fail(e); } finally { btBusy = false; }
+  }
+  async function btRun() {
+    if (btBusy) return status("A Beat This job is already running.");
+    try {
+      if (!audio) throw new ChartError("Choose your music file first (in the Listen panel).");
+      btBusy = true;
+      status("Preparing your music for Beat This…");
+      const r = await bt.analyze(host, audio, { onUpdate: btShow, wait });
+      btBusy = false;
+      await btRefresh();
+      loadBeats(flagBeats(r.beats, perOpts()), `Beat This found ${r.beats.length} beats. They are in the Beats under review panel.`);
+    } catch (e) { btBusy = false; await btRefresh(); fail(e); } finally { btBusy = false; }
+  }
+  async function btCancel() {
+    try { await host.call("beat.cancel", {}); status("Asked the running job to stop."); } catch (e) { fail(e); }
+  }
+
   // ---------------------------------------------------------------- chords from text
   function putText() {
     try {
@@ -555,6 +599,7 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
   on("ed-bl-apply", "click", applyBeats);
   on("ed-bl-discard", "click", () => { bl = null; blHist = []; showBeats(); status("The beats were discarded."); });
   on("ed-bl-play", "click", () => { try { if (!bl) throw new ChartError("Load a beat list or make an estimate first."); const from = bl[blIndex()]?.t ?? 0; player.play({ plan: be.clickPlan(bl, from), from, end: bl.at(-1).t + 1, audio: $("ed-p-audio").checked ? audio : null, onEnd: () => say("Finished.") }); say(`Playing the beats from ${clock(from)}.`); } catch (e) { fail(e); } });
+  on("ed-bt-install", "click", btInstall); on("ed-bt-run", "click", btRun); on("ed-bt-cancel", "click", btCancel);
   on("ed-put-text", "click", putText);
   on("ed-sec-save", "click", saveSec); on("ed-copy", "click", copyBars); on("ed-paste", "click", () => { try { need(); pasteAt(clip, "Copied bars"); } catch (e) { fail(e); } });
   on("ed-sec-drop", "click", dropSection); on("ed-sec-delete", "click", deleteSection); on("ed-arrange", "click", layOut);
@@ -562,5 +607,5 @@ export function initEditor({ $, host, say = () => {}, decode = decodeWithBrowser
   on("ed-play", "click", play); on("ed-stop", "click", stop);
   on("ed-save", "click", save); on("ed-build", "click", build);
   $("ed-open").disabled = true;
-  return { refresh: listSources, get chart() { return chart; }, onKey };
+  return { refresh: listSources, refreshBeatThis: btRefresh, togglePlay: () => (player.playing ? stop() : play()), get chart() { return chart; }, onKey };
 }

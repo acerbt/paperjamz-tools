@@ -16,7 +16,7 @@ function page(host, { decode = async () => ({ channels: [new Float32Array(18750 
   const said = [];
   const played = [];
   const player = { playing: false, play(a) { played.push(a); this.playing = true; }, stop() { this.playing = false; } };
-  const ed = initEditor({ $: (i) => els[i], host, say: (t) => said.push(t), decode, player });
+  const ed = initEditor({ $: (i) => els[i], host, say: (t) => said.push(t), decode, player, wait: async () => {} });
   return { els, said, ed, played };
 }
 const key = (els, k, extra = {}) => els["ed-list"].fire("keydown", { key: k, ...extra });
@@ -267,4 +267,46 @@ test("review the beats: fix the meter, halve, repair, undo, then apply in anothe
   await els["ed-bl-discard"].click();
   await els["ed-bl-apply"].click();
   assert.match(said.at(-1), /Load a beat list or make an estimate first/);
+});
+
+
+test("Beat This panel: shows what is there, installs the recommended build, then finds beats into the review list", async () => {
+  const host = createFakeHost({ beat: { gpu: "NVIDIA Test GPU", polls: 2 } });
+  const { els, said, ed } = page(host);
+  await ed.refreshBeatThis();
+  assert.match(els["ed-bt-status"].textContent, /not installed.*NVIDIA Test GPU/);
+  assert.equal(els["ed-bt-variant"].value, "gpu");
+  assert.equal(els["ed-bt-run"].disabled, true);
+  await els["ed-new"].click();
+  await els["ed-bt-run"].click();                                          // disabled in a page; the handler still refuses politely
+  assert.match(said.at(-1), /Choose your music file first/);
+  els["ed-bt-variant"].value = "cpu";
+  await els["ed-bt-install"].click();
+  assert.match(els["ed-bt-status"].textContent, /installed \(CPU build/);
+  assert.match(said.at(-1), /Beat This is installed/);
+  assert.equal(els["ed-bt-run"].disabled, false);
+  assert.match(els["ed-bt-log"].value, /Installed/);
+  els["ed-audio"].files = [{ name: "song.wav" }];
+  await els["ed-audio"].fire("change");
+  await els["ed-bt-run"].click();
+  assert.match(said.at(-1), /Beat This found \d+ beats\. They are in the Beats under review panel.*Review them, then press Apply/);
+  assert.ok(optionTexts(els["ed-bl"]).length >= 15);
+  assert.equal(itemsOf(ed.chart, "tempo")[0].bpm, 120);
+  els["ed-bl-mode"].value = "constant";
+  await els["ed-bl-apply"].click();
+  assert.match(said.at(-1), /Tempo mapped/);
+});
+
+test("Beat This panel: a failed run says what failed and leaves the review list and chart alone", async () => {
+  const host = createFakeHost({ beat: { installed: true, variant: "cpu", analyzeOutcome: "failed" } });
+  const { els, said, ed } = page(host);
+  await ed.refreshBeatThis();
+  await els["ed-new"].click();
+  els["ed-audio"].files = [{ name: "song.wav" }];
+  await els["ed-audio"].fire("change");
+  await els["ed-bt-run"].click();
+  assert.match(said.at(-1), /Beat This failed at "Finding the beats".*stopped with code 1/);
+  assert.equal(optionTexts(els["ed-bl"]).length, 0);
+  await els["ed-bt-cancel"].click();
+  assert.match(said.at(-1), /Asked the running job to stop/);
 });

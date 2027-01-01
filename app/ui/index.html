@@ -70,8 +70,23 @@
     </section>
     <section id="ed-section" aria-labelledby="ed-h">
       <h2 id="ed-h">Chart editor</h2>
-      <p id="ed-note">Make or change the chords, scale, tempo and notes of a song. Open a downloaded chart, a song you made, or start a new one. Everything stays in this window until you press Save chart or Build the song. Nothing is sent to the instrument. Not tested on a real instrument.</p>
-      <fieldset><legend>Open or start a chart</legend>
+      <p id="ed-note">Make or change the chords, scale, tempo and notes of a song. The editor opens as its own workspace: while it is open the rest of this page is out of the way, and you move between its panels with F6. Your chart stays as it is if you close the editor and open it again. Nothing is sent to an instrument from here. The editor has not been tried on a real instrument.</p>
+      <p><button id="ed-launch" type="button">Open the chart editor</button></p>
+      <div id="ed-app" role="application" aria-label="Chart editor" aria-describedby="ed-keys" hidden>
+        <p id="ed-keys">Keys: F6 and Shift+F6 move between the panels; Alt+1 to Alt+9 and Alt+0 go straight to panels 1 to 10. Tab and Shift+Tab move between the controls of the current panel only. Escape returns to the events list, where the editing keys work: Up and Down or Left and Right between events, Page Up and Page Down by bars, Control with Page Up or Down by beats, Space plays, Delete removes, Enter edits the value, P moves, Control with C, V, Z, Y copy, paste, undo and redo. F9 plays or stops from anywhere.</p>
+        <fieldset tabindex="-1" data-panel><legend>Events</legend>
+        <p><label for="ed-list">Events in time order (Up and Down, or Left and Right, move between them; the playhead follows)</label>
+          <select id="ed-list" size="14"></select></p>
+        <p id="ed-pos" role="status">No chart open.</p>
+        <p><label for="ed-goto">Go to (2:05.5 or 125.5s or bar 5 or 5.2 for bar 5 beat 2)</label>
+          <input id="ed-goto" type="text"> <button id="ed-go" type="button">Go</button></p>
+        <p><label for="ed-unit">Grid unit</label>
+          <select id="ed-unit"><option value="bar">One bar</option><option value="4">Whole note</option><option value="2">Half note</option><option value="1" selected>Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.125">Thirty-second note</option><option value="0.6666667">Quarter triplet</option><option value="0.3333333">Eighth triplet</option><option value="0.1666667">Sixteenth triplet</option></select></p>
+        <p><label for="ed-snap">Snap inserted items to the grid</label>
+          <input id="ed-snap" type="checkbox" checked></p>
+        <p><button id="ed-prev-bar" type="button">Previous bar</button> <button id="ed-next-bar" type="button">Next bar</button> <button id="ed-prev-beat" type="button">Previous beat</button> <button id="ed-next-beat" type="button">Next beat</button> <button id="ed-prev-grid" type="button">Previous grid line</button> <button id="ed-next-grid" type="button">Next grid line</button></p>
+      </fieldset>
+        <fieldset tabindex="-1" data-panel><legend>Open or start a chart</legend>
         <p><label for="ed-src">Open</label>
           <select id="ed-src"></select></p>
         <p><label for="ed-part">Part or instrument</label>
@@ -84,19 +99,7 @@
         <p><label for="ed-end">Song length in seconds</label>
           <input id="ed-end" type="number" min="1" step="0.1" value="60"></p>
       </fieldset>
-      <fieldset><legend>Events</legend>
-        <p><label for="ed-list">Events in time order (Up and Down, or Left and Right, move between them; the playhead follows)</label>
-          <select id="ed-list" size="14"></select></p>
-        <p id="ed-pos" role="status">No chart open.</p>
-        <p><label for="ed-goto">Go to (2:05.5 or 125.5s or bar 5 or 5.2 for bar 5 beat 2)</label>
-          <input id="ed-goto" type="text"> <button id="ed-go" type="button">Go</button></p>
-        <p><label for="ed-unit">Grid unit</label>
-          <select id="ed-unit"><option value="bar">One bar</option><option value="4">Whole note</option><option value="2">Half note</option><option value="1" selected>Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.125">Thirty-second note</option><option value="0.6666667">Quarter triplet</option><option value="0.3333333">Eighth triplet</option><option value="0.1666667">Sixteenth triplet</option></select></p>
-        <p><label for="ed-snap">Snap inserted items to the grid</label>
-          <input id="ed-snap" type="checkbox" checked></p>
-        <p><button id="ed-prev-bar" type="button">Previous bar</button> <button id="ed-next-bar" type="button">Next bar</button> <button id="ed-prev-beat" type="button">Previous beat</button> <button id="ed-next-beat" type="button">Next beat</button> <button id="ed-prev-grid" type="button">Previous grid line</button> <button id="ed-next-grid" type="button">Next grid line</button></p>
-      </fieldset>
-      <fieldset><legend>Put things in at the playhead</legend>
+        <fieldset tabindex="-1" data-panel><legend>Put things in at the playhead</legend>
         <p><label for="ed-chord">Chord (guitar), for example Am or F#m7; Enter inserts it and moves on by one grid unit</label>
           <input id="ed-chord" type="text"> <button id="ed-add-chord" type="button">Insert chord</button></p>
         <p><button id="ed-add-cue" type="button">Insert strum cue (guitar)</button></p>
@@ -107,7 +110,7 @@
         <p><label for="ed-ccv">Marker value</label>
           <input id="ed-ccv" type="number" min="0" max="127" value="127"> <button id="ed-add-mark" type="button">Insert marker</button></p>
       </fieldset>
-      <fieldset><legend>The selected event</legend>
+        <fieldset tabindex="-1" data-panel><legend>The selected event</legend>
         <p><label for="ed-sel-time">Time (2:05.5, 125.5s, 5, 5.2 or 5.2.50)</label>
           <input id="ed-sel-time" type="text"></p>
         <p><label id="ed-sel-label" for="ed-sel-value">New value</label>
@@ -115,7 +118,7 @@
         <p><button id="ed-apply" type="button">Apply the changes</button> <button id="ed-earlier" type="button">Move earlier by a grid unit</button> <button id="ed-later" type="button">Move later by a grid unit</button> <button id="ed-delete" type="button">Delete it</button></p>
         <p><button id="ed-undo" type="button">Undo</button> <button id="ed-redo" type="button">Redo</button></p>
       </fieldset>
-      <fieldset><legend>Tempo, time signature and scale at the playhead</legend>
+        <fieldset tabindex="-1" data-panel><legend>Tempo, time signature and scale at the playhead</legend>
         <p><label for="ed-bpm">Tempo in beats per minute</label>
           <input id="ed-bpm" type="number" min="20" max="400" step="0.01" value="120"> <button id="ed-set-bpm" type="button">Set tempo here</button></p>
         <p><label for="ed-sig">Time signature</label>
@@ -123,41 +126,7 @@
         <p><label for="ed-key">Scale, for example A Minor pentatonic, C Major, G Blues, or the notes C D E G A</label>
           <input id="ed-key" type="text"> <button id="ed-set-scale" type="button">Set scale here</button></p>
       </fieldset>
-      <fieldset><legend>Map the tempo from the music</legend>
-        <p id="ed-beats-note">Best results come from a beat list made by Beat This! (pip install beat-this, then beat_this song.mp3 -o song.beats). Without one, the program can make a rough estimate from your music; check it by playing.</p>
-        <p><label for="ed-beats">Beat list file</label>
-          <input id="ed-beats" type="file" accept=".beats,.txt,.tsv,.csv"></p>
-        <p><label for="ed-tol">Tolerance in milliseconds (lower gives more tempo changes)</label>
-          <input id="ed-tol" type="number" min="5" max="200" value="40"></p>
-        <p><label for="ed-perbar">Beats per bar when the list has no beat numbers</label>
-          <input id="ed-perbar" type="number" min="1" max="16" value="4"></p>
-        <p><label for="ed-first">The first bar starts on beat number</label>
-          <input id="ed-first" type="number" min="1" max="16" value="1"></p>
-        <p><button id="ed-use-beats" type="button">Load this beat list to review</button></p>
-        <p><label for="ed-bmin">Estimate: slowest tempo to look for</label>
-          <input id="ed-bmin" type="number" min="40" max="200" value="70"></p>
-        <p><label for="ed-bmax">Estimate: fastest tempo to look for</label>
-          <input id="ed-bmax" type="number" min="60" max="300" value="180"></p>
-        <p><button id="ed-estimate" type="button">Estimate from my music, to review</button></p>
-        <p><label for="ed-bl">Beats under review (Up and Down move between them; the playhead follows; nothing changes in the chart until you press Apply)</label>
-          <select id="ed-bl" size="8"></select></p>
-        <p id="ed-bl-report" role="status">No beats loaded.</p>
-        <p><label for="ed-bl-mode">Tempo changes to make</label>
-          <select id="ed-bl-mode"><option value="fit">Follow the music (stretches of steady tempo)</option><option value="bar">One tempo per bar</option><option value="beat">A tempo for every beat</option><option value="constant">One tempo for the whole song</option></select></p>
-        <p><label for="ed-bl-meter">Beats to a bar</label>
-          <select id="ed-bl-meter"><option value="">As found</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="12">12</option></select></p>
-        <p><button id="ed-bl-halve" type="button">Halve the tempo</button> <button id="ed-bl-double" type="button">Double the tempo</button> <button id="ed-bl-repair" type="button">Repair skipped and doubled beats</button> <button id="ed-bl-snap" type="button">Snap beats to sounds in my music</button></p>
-        <p><button id="ed-bl-first" type="button">Make the selected beat the start of bar 1</button> <button id="ed-bl-toggle" type="button">Start or end a bar at the selected beat</button> <button id="ed-bl-delete" type="button">Delete the selected beat</button> <button id="ed-bl-add" type="button">Add a beat at the playhead</button></p>
-        <p><button id="ed-bl-earlier" type="button">Move the selected beat 10 ms earlier</button> <button id="ed-bl-later" type="button">Move the selected beat 10 ms later</button> <button id="ed-bl-undo" type="button">Undo the last beat change</button> <button id="ed-bl-play" type="button">Listen to the beats</button></p>
-        <p><button id="ed-bl-apply" type="button">Apply these beats to the chart</button> <button id="ed-bl-discard" type="button">Discard them</button></p>
-      </fieldset>
-      <fieldset><legend>Chords from text</legend>
-        <p><label for="ed-text">Chord chart: bars separated by | or one bar per word; % repeats a bar; - holds the chord; key=Am sets the scale</label>
-          <textarea id="ed-text" rows="5" cols="60"></textarea></p>
-        <p><label for="ed-startbar">Start at bar</label>
-          <input id="ed-startbar" type="number" min="1" value="1"> <button id="ed-put-text" type="button">Put these chords in</button></p>
-      </fieldset>
-      <fieldset><legend>Copy, paste and sections</legend>
+        <fieldset tabindex="-1" data-panel><legend>Copy, paste and sections</legend>
         <p><label for="ed-sec-name">Section name, for example Verse or Chorus</label>
           <input id="ed-sec-name" type="text"></p>
         <p><label for="ed-sec-from">From bar</label>
@@ -173,7 +142,52 @@
         <p><label for="ed-arr">Lay out sections in order from the playhead, separated by commas (for example Verse, Chorus, Verse, Chorus)</label>
           <input id="ed-arr" type="text"> <button id="ed-arrange" type="button">Lay them out</button></p>
       </fieldset>
-      <fieldset><legend>Listen</legend>
+        <fieldset tabindex="-1" data-panel><legend>Chords from text</legend>
+        <p><label for="ed-text">Chord chart: bars separated by | or one bar per word; % repeats a bar; - holds the chord; key=Am sets the scale</label>
+          <textarea id="ed-text" rows="5" cols="60"></textarea></p>
+        <p><label for="ed-startbar">Start at bar</label>
+          <input id="ed-startbar" type="number" min="1" value="1"> <button id="ed-put-text" type="button">Put these chords in</button></p>
+      </fieldset>
+        <fieldset tabindex="-1" data-panel><legend>Tempo from the music</legend>
+        <p id="ed-beats-note">A beat list from Beat This! (made in the Beat This panel, or by you with beat_this song.mp3 -o song.beats), or one beat time per line. Without one, the program can make a rough estimate from your music. Either way the beats go to the Beats under review panel first; nothing changes in the chart until you apply them there.</p>
+        <p><label for="ed-beats">Beat list file</label>
+          <input id="ed-beats" type="file" accept=".beats,.txt,.tsv,.csv"></p>
+        <p><label for="ed-tol">Tolerance in milliseconds (lower gives more tempo changes)</label>
+          <input id="ed-tol" type="number" min="5" max="200" value="40"></p>
+        <p><label for="ed-perbar">Beats per bar when the list has no beat numbers</label>
+          <input id="ed-perbar" type="number" min="1" max="16" value="4"></p>
+        <p><label for="ed-first">The first bar starts on beat number</label>
+          <input id="ed-first" type="number" min="1" max="16" value="1"></p>
+        <p><button id="ed-use-beats" type="button">Load this beat list to review</button></p>
+        <p><label for="ed-bmin">Estimate: slowest tempo to look for</label>
+          <input id="ed-bmin" type="number" min="40" max="200" value="70"></p>
+        <p><label for="ed-bmax">Estimate: fastest tempo to look for</label>
+          <input id="ed-bmax" type="number" min="60" max="300" value="180"></p>
+        <p><button id="ed-estimate" type="button">Estimate from my music, to review</button></p>
+      </fieldset>
+        
+        <fieldset tabindex="-1" data-panel><legend>Beat This</legend>
+        <p id="ed-bt-status" role="status">Checking what is installed…</p>
+        <p><label for="ed-bt-variant">Build to install</label>
+          <select id="ed-bt-variant"><option value="cpu">CPU only (download of about 350 MB)</option><option value="gpu">NVIDIA GPU (download of about 2.5 GB)</option></select></p>
+        <p><button id="ed-bt-install" type="button">Download and install Beat This</button> <button id="ed-bt-run" type="button">Find the beats in my music, to review</button> <button id="ed-bt-cancel" type="button">Cancel the running job</button></p>
+        <p><label for="ed-bt-log">Progress (the last lines of what the installer or Beat This printed)</label>
+          <textarea id="ed-bt-log" rows="6" cols="70" readonly></textarea></p>
+      </fieldset>
+        <fieldset tabindex="-1" data-panel><legend>Beats under review</legend>
+        <p><label for="ed-bl">Beats under review (Up and Down move between them; the playhead follows; nothing changes in the chart until you press Apply)</label>
+          <select id="ed-bl" size="8"></select></p>
+        <p id="ed-bl-report" role="status">No beats loaded.</p>
+        <p><label for="ed-bl-mode">Tempo changes to make</label>
+          <select id="ed-bl-mode"><option value="fit">Follow the music (stretches of steady tempo)</option><option value="bar">One tempo per bar</option><option value="beat">A tempo for every beat</option><option value="constant">One tempo for the whole song</option></select></p>
+        <p><label for="ed-bl-meter">Beats to a bar</label>
+          <select id="ed-bl-meter"><option value="">As found</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="12">12</option></select></p>
+        <p><button id="ed-bl-halve" type="button">Halve the tempo</button> <button id="ed-bl-double" type="button">Double the tempo</button> <button id="ed-bl-repair" type="button">Repair skipped and doubled beats</button> <button id="ed-bl-snap" type="button">Snap beats to sounds in my music</button></p>
+        <p><button id="ed-bl-first" type="button">Make the selected beat the start of bar 1</button> <button id="ed-bl-toggle" type="button">Start or end a bar at the selected beat</button> <button id="ed-bl-delete" type="button">Delete the selected beat</button> <button id="ed-bl-add" type="button">Add a beat at the playhead</button></p>
+        <p><button id="ed-bl-earlier" type="button">Move the selected beat 10 ms earlier</button> <button id="ed-bl-later" type="button">Move the selected beat 10 ms later</button> <button id="ed-bl-undo" type="button">Undo the last beat change</button> <button id="ed-bl-play" type="button">Listen to the beats</button></p>
+        <p><button id="ed-bl-apply" type="button">Apply these beats to the chart</button> <button id="ed-bl-discard" type="button">Discard them</button></p>
+      </fieldset>
+        <fieldset tabindex="-1" data-panel><legend>Listen</legend>
         <p><label for="ed-audio">Your music file (for hearing it with the chart, for the tempo estimate, and for the song)</label>
           <input id="ed-audio" type="file" accept=".mp3,.flac,.wav,.m4a,.ogg,audio/*"></p>
         <p><label for="ed-off">Audio offset in seconds (positive delays your music, negative delays the chart)</label>
@@ -190,12 +204,14 @@
           <input id="ed-p-notes" type="checkbox" checked></p>
         <p><button id="ed-play" type="button">Play from the playhead</button> <button id="ed-stop" type="button">Stop</button></p>
       </fieldset>
-      <fieldset><legend>Save</legend>
+        <fieldset tabindex="-1" data-panel><legend>Save</legend>
         <p><label for="ed-level">Volume of your music in the song</label>
           <select id="ed-level"><option value="peak">Normalize: loudest point to full volume</option><option value="original">Original program's level (quieter)</option><option value="none">Leave the volume as it is</option></select></p>
         <p><button id="ed-save" type="button">Save chart (to open again later)</button> <button id="ed-build" type="button">Build the song with my music</button></p>
+        <p><button id="ed-close" type="button">Close the chart editor</button></p>
       </fieldset>
-      <p id="ed-status" role="status" aria-live="polite">Nothing done yet.</p>
+        <p id="ed-status" role="status" aria-live="polite">Nothing done yet.</p>
+      </div>
     </section>
     <section aria-labelledby="songs-h">
       <h2 id="songs-h">Songs and sounds</h2>

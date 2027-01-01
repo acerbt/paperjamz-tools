@@ -123,3 +123,31 @@ Fixes, each with its own undo ("Undo the last beat change"):
 Tempo changes to make when applying: follow the music (stretches of steady tempo, the default), one tempo per bar, a tempo for every beat, or one tempo for the whole song (a least-squares fit).
 
 The design (analyse, report, review, apply; half/double; meter override; snapping) follows what REAPER's beat-mapping tools do. ReaWarp is GPL-3.0-or-later and this repository is MIT, so none of its code was read or used; only the ideas its README describes.
+
+
+## The editor is its own workspace (keyboard)
+
+"Open the chart editor" turns the editor into a full-window workspace. While it is open the rest of the page is inert: nothing outside it is in the tab order or the screen reader's reach. It is marked as an application region, and divided into twelve panels (Events, Open or start a chart, Put things in at the playhead, The selected event, Tempo/time signature/scale, Copy/paste/sections, Chords from text, Tempo from the music, Beat This, Beats under review, Listen, Save).
+
+- **F6 / Shift+F6**: next / previous panel; focus lands on the panel itself and its name is read.
+- **Alt+1 to Alt+9, Alt+0**: straight to panel 1 to 10.
+- **Tab / Shift+Tab**: only between the controls of the current panel; they wrap round inside it.
+- **Escape**: back to the events list, where the editing keys work (listed in the workspace's own key help).
+- **F9**: play or stop from anywhere in the workspace.
+- "Close the chart editor" (Save panel) restores the page and returns focus to the button that opened it. The chart stays in memory if you reopen.
+
+Not verified: F6 is a browser shortcut in some webviews. The page cancels it, but if the native window's webview still takes it, use Alt+digits.
+
+## Beat This, installed and run from the app
+
+The Beat This panel asks the host (`host/PaperJamz.Host/BeatThis.cs`) to do the work; nothing runs until you press its button.
+
+1. **Install** (one press, several minutes): the host uses `uv` (found on the PATH, or on Windows downloaded once from github.com/astral-sh/uv and checked against the SHA-256 published beside it) to make a private Python 3.12 and a private environment in `Paper Jamz\BeatThis`, then installs PyTorch and the `beat-this` package from PyPI. Choose **CPU** (about 350 MB) or **GPU** (`uv --torch-backend=auto`, picks the build for the installed NVIDIA driver; about 2.5 GB). The panel recommends the GPU build only if `nvidia-smi` reports an NVIDIA GPU. After a GPU install the host checks that PyTorch can really use the GPU; if not, the install fails and says so. It never quietly becomes a CPU install. All sizes are approximate.
+2. **Find the beats**: your music (chosen in Listen) is written as a mono 22050 Hz WAV to `Paper Jamz\Analysis`, Beat This runs on exactly the processor chosen at install, the WAV is deleted, and the `.beats` file it wrote is read into the Beats under review panel. The first run downloads the model (about 80 MB) from the Beat This authors' server, into the private folder.
+3. If anything fails, the panel shows the step and the last lines of output; the chart and the review list are untouched. "Cancel the running job" stops the process.
+
+`--offline` refuses the install and the first analysis. The private folder can be deleted to remove everything.
+
+Licensing: the Beat This code and `beat-this` package are MIT. The licence of the trained model file is stated differently by different sources (see above); nothing is shipped with this program, it is downloaded by you from the original source.
+
+Not tested on a real machine: the C# host code was not compiled or run where it was written (no .NET there), so the install and run steps are untried. The page side and a simulated host are covered by tests. The `.beats` file is assumed to be one beat per line, time first and an optional beat number after it; that is unverified against real Beat This output.

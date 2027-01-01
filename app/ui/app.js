@@ -11,6 +11,7 @@ import { Stage } from "../core/stage.js";
 import { runSync, runRestore } from "../core/sync.js";
 import { initCatalog } from "./catalogview.js";
 import { initMake } from "./makeview.js";
+import { createWorkspace } from "./workspace.js";
 import { initEditor } from "./editview.js";
 import { runFirmware, runFirmwareRestore, planFirmware, describeFirmwarePlan, DRUM_PID } from "../core/firmware.js";
 
@@ -443,5 +444,16 @@ make?.refresh();
 const editor = host ? initEditor({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}) }) : null;
 if (!host) $("ed-section").hidden = true;
 editor?.refresh();
+if (editor) {
+  // The chart editor is its own keyboard workspace (ui/workspace.js): F6 between panels, Tab inside one.
+  const ws = createWorkspace({
+    root: $("ed-app"), panels: [...document.querySelectorAll("#ed-app [data-panel]")], launcher: $("ed-launch"), first: $("ed-list"),
+    start: () => (editor.chart ? $("ed-list") : $("ed-src")),
+    extra: (e) => { if (e.key === "F9" && !e.ctrlKey && !e.altKey) { editor.togglePlay(); return true; } return false; },
+    onOpen: () => { editor.refresh(); editor.refreshBeatThis(); },
+  });
+  $("ed-launch").addEventListener("click", ws.open);
+  $("ed-close").addEventListener("click", ws.close);
+}
 renderStaged();
 await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

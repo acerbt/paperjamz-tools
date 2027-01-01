@@ -2,3 +2,7 @@ body { font: 1rem/1.5 system-ui, sans-serif; margin: 1rem 2rem; max-width: 60rem
 button { font: inherit; padding: .4rem .8rem; }
 #result p { margin: .2rem 0; }
 :focus-visible { outline: 3px solid #0050c8; outline-offset: 2px; }
+
+/* The chart editor is its own workspace: a full-window layer above the page (the page underneath is inert while it is open). */
+#ed-app:not([hidden]) { position: fixed; inset: 0; z-index: 10; overflow: auto; padding: 1rem; background: Canvas; color: CanvasText; }
+#ed-app [data-panel]:focus, #ed-app [data-panel]:focus-within { outline: 3px solid Highlight; outline-offset: 2px; }

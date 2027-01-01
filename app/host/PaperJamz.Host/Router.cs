@@ -115,6 +115,20 @@ public sealed class Router
             case "net.download":
                 if (!allowNet) throw new RefusedException("this copy of the program was started with --offline");
                 return Net.Download(p.GetProperty("url").GetString() ?? "", p.GetProperty("dest").GetString() ?? "");
+            case "beat.status":
+                return BeatThis.Status();
+            case "beat.install":
+                if (!allowNet) throw new RefusedException("this copy of the program was started with --offline");
+                BeatThis.StartInstall(p.GetProperty("variant").GetString() ?? "");
+                return new { started = true };
+            case "beat.analyze":
+                BeatThis.StartAnalyze(p.GetProperty("input").GetString() ?? "", allowNet);
+                return new { started = true };
+            case "beat.job":
+                return BeatThis.Job();
+            case "beat.cancel":
+                BeatThis.Cancel();
+                return null;
             case "usb.close":
             {
                 int h = p.GetProperty("handle").GetInt32();
