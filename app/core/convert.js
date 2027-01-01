@@ -42,11 +42,15 @@ export function levelGain(x) {
   return g < 1 ? g : 1;
 }
 
-// channels: array of Float32Array at `rate`. -> Float32Array at 18750 Hz, mono, normalised and levelled.
-export function prepareAudio(channels, rate) {
+// channels: array of Float32Array at `rate`. -> Float32Array at 18750 Hz, mono.
+// level: "peak" (default) scales the peak to full scale and stops; "original" then also turns loud music down to the original
+// program's reference level, which comes out quiet; "none" leaves the volume as it is.
+export function prepareAudio(channels, rate, level = "peak") {
   const mono = Float32Array.from(toMono(channels));
   const x = rate === SONG_RATE ? mono : resample(mono, rate, SONG_RATE);
+  if (level === "none") return x;
   normalizePeak(x);
+  if (level !== "original") return x;
   const g = levelGain(x);
   if (g < 1) for (let i = 0; i < x.length; i++) x[i] *= g;
   return x;

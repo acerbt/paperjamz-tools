@@ -64,7 +64,7 @@ export function initMake({ $, host, say = () => {}, decode = decodeWithBrowser, 
       status(`Reading ${file.name}…`);
       const dec = await decode(file);
       status("Preparing the audio…");
-      const audio = prepareAudio(dec.channels, dec.rate);
+      const audio = prepareAudio(dec.channels, dec.rate, $("mk-level").value || "peak");
       let offset = Number($("mk-off").value) || 0;
       if ($("mk-auto").checked) {
         try {

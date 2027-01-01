@@ -90,9 +90,9 @@ test("a song is made for each instrument: its own track, the chart's words, no f
     assert.equal(s.streams.length, 1);
     assert.deepEqual([s.streams[0].rate, s.streams[0].nsamples, s.streams[0].entry.tail], [18750, audio.length, [audio.length, 4096]]);
     const pcm = decodeFrames(s.streams[0].data, s.streams[0].nsamples);
-    let err = 0;
-    for (let i = 2000; i < 6000; i++) err = Math.max(err, Math.abs(pcm[i] / 32767 - audio[i]));
-    assert.ok(err < 0.05, `decoded audio is close (${err})`);
+    let sig = 0, noise = 0;
+    for (let i = 2000; i < 12000; i++) { sig += audio[i] ** 2; noise += (pcm[i] / 32767 - audio[i]) ** 2; }
+    assert.ok(10 * Math.log10(sig / noise) > 15, `decoded audio matches (SNR ${10 * Math.log10(sig / noise)} dB)`);
   }
   assert.throws(() => makeSongFile(await0(chart, [1]), audio, "drums"), /no drums part \(it has: guitar\)/);
   assert.throws(() => makeSongFile(chart, audio, "piano"), /unknown instrument/);
@@ -130,17 +130,20 @@ test("lining up a chart end to end: a late recording moves the events, an early 
   assert.throws(() => findOffset(late, none), /no fingerprint/);
 });
 
+const rmsOf = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
 test("audio preparation: mono, 18750 Hz, peak 1.0, and only ever turned down", () => {
   const st = prepareAudio([music(4).map((v) => v * 0.2), music(4, 9).map((v) => v * 0.2)], 18750);
   assert.equal(st.length, 4 * 18750);
   assert.ok(Math.abs(Math.max(...st.map(Math.abs)) - Math.min(1, Math.max(...st.map(Math.abs)))) < 1e-6);
   const loud = new Float32Array(18750 * 3).map((_, i) => (i % 40 < 20 ? 1 : -1));          // a full-scale square wave
-  const out = prepareAudio([loud], 18750);
+  assert.equal(rmsOf(prepareAudio([loud], 18750)), 1);                                       // default: normalised only, stays loud
+  assert.equal(rmsOf(prepareAudio([loud.map((v) => v * 0.1)], 18750, "none")).toFixed(3), "0.100");   // left as it is
+  const out = prepareAudio([loud], 18750, "original");
   const rms = (a) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
   assert.ok(rms(out) < 0.1, "a very loud recording is brought down");
   assert.ok(Math.abs(loudnessDb(out) - -28.58) < 0.05);
   const sparse = new Float32Array(18750 * 3); for (let i = 0; i < sparse.length; i += 5000) sparse[i] = 0.3;
-  const o2 = prepareAudio([sparse], 18750);
+  const o2 = prepareAudio([sparse], 18750, "original");
   assert.equal(Math.max(...o2), 1);                                                        // normalised up to 1.0 ...
   assert.equal(levelGain(o2), 1);                                                           // ... and a quiet one is never turned up
   assert.deepEqual(normalizePeak(Float32Array.of(0, 0)), Float32Array.of(0, 0));
