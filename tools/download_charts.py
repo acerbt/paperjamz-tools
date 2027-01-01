@@ -1,11 +1,14 @@
 r"""Download every chart zip in the app's catalog, for your own archive.
 
-    python tools\download_charts.py [FOLDER] [--delay 0.3] [--limit N] [--only TEXT]
+    python tools\download_charts.py [FOLDER] [--delay 0.3] [--limit N] [--only TEXT] [--keep-invalid]
 
 FOLDER defaults to PaperJamzCharts in the current folder. Run it again any time: files already saved and intact are
 skipped, so an interrupted run resumes. Each zip is checked (a valid zip holding exactly one .pjs) before it is kept.
 A manifest.csv (title, artist, file, bytes, sha256, result) is rewritten at the end. Files are fetched one at a time,
 with a pause between them, from the same address the app uses (path-style S3; certificates are always checked).
+
+With --keep-invalid, a file that fails the checks is kept as it arrived in FOLDER\_rejected, and the reason is printed and
+written to the manifest.
 
 Keep the output out of the repository: the chart zips are WowWee's files and are never committed."""
 import argparse
@@ -25,16 +28,31 @@ CATALOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", 
 NAME = re.compile(r"/songs/([A-Za-z0-9_.-]+\.zip)$")
 
 
-def intact(path):
+def problem(path):
+    """None if the file is a valid chart zip, else a short reason."""
     try:
         with zipfile.ZipFile(path) as z:
             names = [n for n in z.namelist() if not n.endswith("/")]
-            return z.testzip() is None and len(names) == 1 and names[0].lower().endswith(".pjs")
-    except (zipfile.BadZipFile, OSError):
-        return False
+            bad = z.testzip()
+            if bad:
+                return "damaged entry " + bad
+            if len(names) != 1:
+                return "%d files inside (expected one .pjs): %s" % (len(names), ", ".join(names[:5]))
+            if not names[0].lower().endswith(".pjs"):
+                return "the file inside is %s, not a .pjs" % names[0]
+            return None
+    except zipfile.BadZipFile:
+        head = open(path, "rb").read(16)
+        return "not a zip file (starts with %r, %d bytes)" % (head, os.path.getsize(path))
+    except OSError as e:
+        return str(e)
 
 
-def fetch(url, dest, tries=3):
+def intact(path):
+    return problem(path) is None
+
+
+def fetch(url, dest, tries=3, reject_dir=None):
     last = ""
     for k in range(tries):
         try:
@@ -44,9 +62,14 @@ def fetch(url, dest, tries=3):
             tmp = dest + ".part"
             with open(tmp, "wb") as f:
                 f.write(data)
-            if not intact(tmp):
+            why = problem(tmp)
+            if why:
+                if reject_dir:
+                    os.makedirs(reject_dir, exist_ok=True)
+                    os.replace(tmp, os.path.join(reject_dir, os.path.basename(dest)))
+                    return "not a valid chart zip, kept in %s for a look: %s" % (os.path.basename(reject_dir), why)
                 os.remove(tmp)
-                return "not a valid chart zip"
+                return "not a valid chart zip: " + why
             os.replace(tmp, dest)
             return "ok"
         except urllib.error.HTTPError as e:
@@ -65,6 +88,8 @@ def main():
     ap.add_argument("--delay", type=float, default=0.3, help="seconds to wait between downloads")
     ap.add_argument("--limit", type=int, default=0, help="stop after this many songs (for a trial run)")
     ap.add_argument("--only", default="", help="only songs whose title or artist contains this text")
+    ap.add_argument("--keep-invalid", action="store_true",
+                    help="keep a download that fails the checks in FOLDER\\_rejected, untouched, so it can be investigated")
     ap.add_argument("--base", default=BASE, help="download address prefix (for testing)")
     a = ap.parse_args()
     songs = json.load(open(CATALOG, encoding="utf-8"))["songs"]
@@ -82,7 +107,7 @@ def main():
         if os.path.exists(dest) and intact(dest):
             res = "already saved"
         else:
-            res = fetch(a.base + name, dest)
+            res = fetch(a.base + name, dest, reject_dir=os.path.join(a.folder, "_rejected") if a.keep_invalid else None)
             time.sleep(a.delay)
         size, digest = "", ""
         if os.path.exists(dest) and res in ("ok", "already saved"):

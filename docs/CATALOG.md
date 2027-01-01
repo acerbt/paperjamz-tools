@@ -116,3 +116,7 @@ files are skipped. Each zip must be a valid zip holding exactly one `.pjs` or it
 size, SHA-256 and the result for each song, including any the server no longer has. `--limit 5` makes a trial run and `--only "queen"`
 picks songs by title or artist. Tested only against a local stand-in server; the real bucket has not been contacted from here. Keep the
 folder out of the repository.
+
+`--keep-invalid` keeps a download that fails the checks, byte for byte, in `FOLDER\_rejected` (instead of discarding it) and prints why
+(not a zip, with its first bytes; more or fewer than one file inside; damaged entry). The reason is also written to `manifest.csv`. Run
+it again on the same folder with `--only "title"` to fetch just the odd one out.
