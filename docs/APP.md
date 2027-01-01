@@ -172,3 +172,9 @@ The section "Make a song from your music" (`ui/makeview.js`, `core/convert.js`, 
 chart zip with an MP3 or FLAC you choose, lines them up automatically (or by the offset box), and saves one song for one
 instrument in the `Songs` folder as a new file. It does not touch the instrument; the usual Look in my library and Sync do that.
 How it works and what has and has not been checked: `docs/CONVERT.md`.
+
+
+## Chart editor
+
+A section for making or changing a song's chords, scale, tempo and notes, with copy, paste and named sections, a tempo map from a Beat This! list,
+and a listening mode. See `docs/CHART_EDITOR.md`. It saves `Charts\*.pjchart.json` (new files only) and builds `Songs\*.pjs` like "Make a song from your music".

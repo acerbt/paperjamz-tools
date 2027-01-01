@@ -5,7 +5,8 @@ export function makeEl(tag = "div") {
   const e = {
     tag, id: "", children: [], disabled: false, hidden: false, textContent: "", value: "", files: [], dataset: {}, htmlFor: "", draggable: false,
     addEventListener(t, f) { (listeners[t] ??= []).push(f); },
-    fire(t) { return Promise.all((listeners[t] ?? []).map((f) => f({ preventDefault() {}, dataTransfer: { getData: () => e.dragData, setData() {} } }))); },
+    fire(t, ev = {}) { return Promise.all((listeners[t] ?? []).map((f) => f({ preventDefault() {}, dataTransfer: { getData: () => e.dragData, setData() {} }, ...ev }))); },
+    focus() { e.focused = true; },
     click() { return e.fire("click"); },
     replaceChildren(...n) { e.children = n; },
     append(...n) { e.children.push(...n); },
@@ -29,7 +30,8 @@ export function installDom(ids) {
 export const UI_IDS = ["find", "check", "info", "backup", "where", "result", "exfile", "extract", "songs-note", "read-unit", "rescan", "library-note",
   "slotlist", "voices", "liblist", "staged", "cancel", "sync", "restore", "fw-section", "fw-file", "fw-sure", "fw-go", "fw-restore",
   "cat-q", "cat-guitar", "cat-drums", "cat-mic", "cat-old", "cat-search", "cat-status", "cat-list", "cat-prev", "cat-next",
-  "mk-section", "mk-chart", "mk-audio", "mk-inst", "mk-level", "mk-auto", "mk-off", "mk-go", "mk-status"];
+  "mk-section", "mk-chart", "mk-audio", "mk-inst", "mk-level", "mk-auto", "mk-off", "mk-go", "mk-status",
+  "ed-section", "ed-h", "ed-note", "ed-src", "ed-part", "ed-open", "ed-new", "ed-title", "ed-artist", "ed-end", "ed-list", "ed-pos", "ed-goto", "ed-go", "ed-unit", "ed-snap", "ed-prev-bar", "ed-next-bar", "ed-prev-beat", "ed-next-beat", "ed-prev-grid", "ed-next-grid", "ed-chord", "ed-add-chord", "ed-add-cue", "ed-pitch", "ed-add-note", "ed-cc", "ed-ccv", "ed-add-mark", "ed-sel-time", "ed-sel-label", "ed-sel-value", "ed-apply", "ed-earlier", "ed-later", "ed-delete", "ed-undo", "ed-redo", "ed-bpm", "ed-set-bpm", "ed-sig", "ed-set-sig", "ed-key", "ed-set-scale", "ed-beats-note", "ed-beats", "ed-tol", "ed-perbar", "ed-first", "ed-use-beats", "ed-bmin", "ed-bmax", "ed-estimate", "ed-text", "ed-startbar", "ed-put-text", "ed-sec-name", "ed-sec-from", "ed-sec-to", "ed-sec-save", "ed-copy", "ed-paste", "ed-replace", "ed-sec-list", "ed-sec-drop", "ed-sec-delete", "ed-arr", "ed-arrange", "ed-audio", "ed-off", "ed-p-audio", "ed-p-beats", "ed-p-chords", "ed-p-cues", "ed-p-notes", "ed-play", "ed-stop", "ed-level", "ed-save", "ed-build", "ed-status"];
 
 // Flatten an element's text, children included.
 export const textOf = (e) => (e.children?.length ? e.children.map(textOf).join("") : e.textContent ?? "");

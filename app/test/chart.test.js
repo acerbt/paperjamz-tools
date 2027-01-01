@@ -237,3 +237,64 @@ test("the built-in estimate finds the tempo of a click track", () => {
   assert.ok(hit >= times.length - 2, `${hit} of ${times.length} beats found`);
   assert.throws(() => estimateBeats(new Float32Array(R * 3)), /too short/);
 });
+
+import { makeSongFromChart, prepareAudio } from "../core/convert.js";
+import { parseSong } from "../core/pjsong.js";
+import { planPreview } from "../core/previewplan.js";
+
+test("an edited chart and audio make a song of that instrument, ending with the audio", () => {
+  const c = guitarChart();
+  const audio = Float32Array.from({ length: U * 6 }, (_, i) => 0.3 * Math.sin(i * 0.05));
+  const r = makeSongFromChart(c, audio, 0.5);
+  const s = parseSong(r.bytes);
+  assert.equal(s.sig, "PJSG");
+  assert.deepEqual(s.events.map(([id]) => id), [1]);
+  assert.equal(s.streams.length, 1);
+  assert.equal(s.streams[0].rate, U);
+  const ev = s.events[0][1];
+  assert.equal(ev.at(-1)[0], Math.round(6.5 * U));                       // 6 s of audio with 0.5 s of silence in front
+  assert.equal(new TextDecoder("latin1").decode(s.meta.find(([i]) => i === 1)[1]), "Untitled");
+  const moved = parseSong(makeSongFromChart(c, audio, -0.5).bytes).events[0][1];
+  assert.equal(moved.find((r) => r[1] === 0x90)[0], Math.trunc(0.5 * U));   // a negative offset moves the chart later
+  assert.throws(() => makeSongFromChart(c, new Float32Array(10), 0), /too short/);
+});
+
+test("the preview plan lists clicks, cues, chords and notes in time order", () => {
+  const c = guitarChart();
+  const p = planPreview(c, 0, 4);
+  assert.deepEqual(p.filter((x) => x.kind === "accent").map((x) => x.t), [0, 2]);
+  assert.equal(p.filter((x) => x.kind === "click").length, 6);
+  assert.deepEqual(p.filter((x) => x.kind === "chord").map((x) => [x.t, x.dur]), [[0, 2], [2, 18]]);
+  assert.equal(p.filter((x) => x.kind === "cue").length, 1);
+  assert.deepEqual(p, [...p].sort((a, b) => a.t - b.t));
+  const mid = planPreview(c, 3, 6, { chords: true });
+  assert.deepEqual(mid.map((x) => [x.kind, x.t]), [["chord", 3]]);               // the chord already sounding starts at the playhead
+});
+
+import { parseTimeText, parseNoteText, parseScaleValue, parseItemValue, valueText } from "../core/chartinput.js";
+
+test("times, notes, scales and item values as typed", () => {
+  const c = newChart({ bpm: 120, end: 60 });
+  const tm = new Timing(c);
+  near(parseTimeText("1:05.5", tm), 65.5);
+  near(parseTimeText("12.5s", tm), 12.5);
+  near(parseTimeText("3", tm), 4);
+  near(parseTimeText("3.2", tm), 4.5);
+  near(parseTimeText("3.2.50", tm), 4.75);
+  assert.throws(() => parseTimeText("soon", tm), /cannot read the time/);
+  assert.throws(() => parseTimeText("0", tm), /count from 1/);
+  assert.equal(parseNoteText("C4"), 60);
+  assert.equal(parseNoteText("Bb3"), 58);
+  assert.equal(parseNoteText("62"), 62);
+  assert.throws(() => parseNoteText("H4"), /cannot read the note/);
+  assert.deepEqual(parseScaleValue("A Minor pentatonic"), { base: 69, steps: [0, 3, 5, 7, 10] });
+  assert.deepEqual(parseScaleValue("C D E G A"), { base: 60, steps: [0, 2, 4, 7, 9] });
+  assert.throws(() => parseScaleValue("A"), /which scale/);
+  const chord = { kind: "chord", root: 0, quality: "major", shift: 0 };
+  assert.deepEqual(parseItemValue(chord, "F#m high"), { root: 6, quality: "minor", shift: 1 });
+  assert.deepEqual(parseItemValue({ kind: "sig" }, "6/8"), { num: 6, den: 8 });
+  assert.deepEqual(parseItemValue({ kind: "note" }, "D4 0.5 80"), { pitch: 62, len: 0.5, vel: 80 });
+  assert.throws(() => parseItemValue({ kind: "tempo" }, "5"), /between 20 and 400/);
+  assert.throws(() => parseItemValue({ kind: "note" }, "D4 0.5 127"), /126/);
+  assert.equal(valueText({ kind: "chord", root: 9, quality: "minor", shift: 0 }), "Am");
+});

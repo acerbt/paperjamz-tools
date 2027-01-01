@@ -1,0 +1,107 @@
+# The chart editor (in the app)
+
+A section of the desktop app for making or changing the **event track** of one instrument's song: tempo, time signatures, the scale,
+guitar chords and strum cues, microphone notes and markers. It opens a downloaded chart, a song made here, or starts empty. You can play
+the chart against your own music, save it, and build a song file into `Songs`. **Nothing here has been run on a real instrument.** The
+older Python editor (`docs/EDITOR.md`) is separate and unchanged.
+
+## What is established and what is not
+
+Read from the charts and songs themselves (three catalog charts, nine tracks):
+
+* **Guitar** (track id 1): a chord is three channel-0 notes at loudness 127, root first; the old chord's note-offs come at the same
+  instant. The scale is channel-1 notes at loudness 127 (the charts used six notes, a blues scale). Charts carry no strum cues and no tempo.
+* **Drums** (track id 3): tempo records and time signature records only. Charts carry a tempo record every time the tempo moves.
+* **Microphone** (track id 2): the scale as channel-1 notes at 127, melody notes at loudness 85 to 117 on **either** channel, and
+  controller records (CC 76, 82, 83, 93) with values 0 or 127.
+
+Reading a chart's guitar or drum track into the editor and writing it back gives **exactly the same records** (tested on the real charts,
+apart from one all-notes-off record at the end, which the shipped songs have and the charts lack). Microphone melody notes and
+markers also come back exactly; **scale changes inside a microphone track do not**: the original turns single notes on or off at
+slightly different moments, and the editor writes each change as a whole new set.
+
+**Not known:** what the microphone's CC 76, 82, 83 and 93 records mean (they are editable as plain markers, nothing more), whether the
+guitar needs strum cues in a song that comes from a chart, whether the drums need anything beyond tempo, and how any of this behaves on an
+instrument. Changing a chart this way is a guess until someone plays it.
+
+## Using it
+
+1. **Open** a downloaded chart (from the catalog), a song you made, or a saved chart; choose the instrument part; or **Start a new chart**.
+2. **Map the tempo** (below), or set a tempo and time signature by hand.
+3. Put in chords (guitar) or notes (microphone); listen; fix; save.
+4. **Save chart** keeps your work as `Charts\<title> <instrument>.pjchart.json` (a new name every time, nothing overwritten).
+   **Build the song** needs your music file; it writes `Songs\<title> - <artist> <instrument>.pjs`, ending where your music ends.
+
+The event list holds everything in time order, each line saying the time, the bar and beat, and what it is. The playhead follows the selection.
+Bars and beats come from the tempo and time signatures; **bar 1 starts at the first downbeat** (anything before it is a lead-in). Events keep their
+times in seconds when you change the tempo, because the audio does not move.
+
+## Keys (in the event list)
+
+| Key | |
+|---|---|
+| Up, Down, Left, Right | previous or next event (the playhead goes with it) |
+| Page Up, Page Down | previous or next bar |
+| Ctrl+Page Up, Ctrl+Page Down | previous or next beat |
+| Alt+Shift+Left, Alt+Shift+Right | previous or next grid line (the grid unit box sets the size) |
+| Ctrl+Home, Ctrl+End | song start, song end |
+| P, Shift+P | move the selected event later, earlier by a grid unit |
+| Delete | delete the selected event |
+| Enter | go to the new value box |
+| Space | play from the playhead, or stop |
+| Ctrl+C, Ctrl+V | copy the selected chord, note or cue; paste at the playhead |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+
+Every action is also a button. Typing a chord name in the chord box and pressing Enter inserts it at the playhead and moves on by one grid unit.
+
+## Typed input
+
+* **Times:** `2:05.5` (minutes and seconds), `125.5s`, `5` (bar 5), `5.2` (bar 5 beat 2), `5.2.50` (halfway through that beat).
+* **Chords:** `C`, `Am`, `F#m7`, `Bb/D`. Only major and minor exist on the instruments, so `7ths`, `sus` and the like become the nearest triad and the
+  editor says how many did. Add `high` in the value box for the octave above.
+* **Notes:** `C4`, `F#3`, `Bb4` (middle C is C4 = 60) or a number; then length in seconds and loudness 1 to 126.
+* **Scale:** a tonic and a preset (`A Minor pentatonic`, `C Major`, `G Blues`, `D Dorian`, `Mixolydian`, `Harmonic minor`, `Natural minor`, `Major pentatonic`) or notes
+  (`C D E G A`, or semitones `C 0 2 4 7 9`). Guitar songs shipped with a five-note scale, drums and microphone with seven; both are only defaults.
+* **Chord chart text:** `| Am | F | C G | Am |`, or one bar per word; `%` repeats the previous bar, `-` holds the chord, `key=Am` sets the scale. Chords land on the **chart's own
+  bars**, so map the tempo first. `tempo=`, `time=` and `cue=` lines are ignored.
+
+## Tempo mapping
+
+* **Beat list (preferred).** [Beat This!](https://github.com/CPJKU/beat_this) (MIT; needs Python and PyTorch) writes a `.beats` file:
+  `pip install beat-this`, then `beat_this song.mp3 -o song.beats`. Its README does not spell out the file's columns, so the reader accepts
+  one beat time per line in seconds, optionally followed by the beat's number in its bar (1 = downbeat), separated by tabs, spaces or commas;
+  headers are skipped. If yours differs, send me a few lines. With beat numbers the bars and meter follow the tracker; without them every N
+  beats (box) start a bar, counted from the beat number you give.
+* **Fitting.** Constant-tempo stretches are drawn between beats, each starting exactly on a beat, and a stretch is kept while every beat in it is within
+  the tolerance (default 40 ms, bigger than Beat This!'s 20 ms frames) of an even grid. Lower tolerance gives more tempo changes. One odd bar in the
+  numbering is treated as a tracker slip. **This fitting is my own**; the original converter's tempo events (38 in one chart) were made by something
+  unknown.
+* **Rough estimate (no Beat This!).** An onset curve, an autocorrelation for the tempo (preferring the faster of a tempo and its half), and dynamic
+  programming for the beats. Tested on synthetic click tracks at 76 to 170 BPM (tempo within 2 BPM, nearly every beat within 40 ms) and a change of tempo;
+  **not tested on real music**, where it will often be wrong about half or double speed and where the downbeat is simply the first beat. Use the tempo
+  range boxes to limit it, and always listen with the clicks on.
+
+## Copy, paste, sections
+
+Copies are kept in **beats**, not seconds, so a chorus saved in a 120 BPM part lands on the beat in a 90 BPM part. Save bars (from, to) as a named
+section, copy bars, paste at the playhead, or drop a section in; **lay out** a list such as `Verse, Chorus, Verse, Chorus` end to end from the playhead.
+"Replace what is already there" clears the same kinds of events in the stretch first. Sections live inside the saved chart. Guitar sections hold chords and
+cues, microphone sections notes and markers; tempo, time signatures and scale are not copied.
+
+## Listening
+
+Play makes clicks (accented on beat 1), chord tones, cue ticks and melody notes from the chart, and your music if you loaded it, all through the
+browser's own sound. The audio offset box shifts the music against the chart the same way it does when a song is built (positive delays the music,
+negative delays the chart). It is the chart's timing, not the instrument's.
+
+## Free tab and chord libraries
+
+Not built in, on purpose: chord and tab sites are copyrighted and their terms generally forbid scraping, the chords are often wrong or in another key,
+and matching a sheet to a particular recording's timing is the hard part anyway. What the editor accepts instead: chord text you type or paste (above)
+and, later if wanted, MIDI files you already have (the Python `compose` tool reads them today). This is not legal advice.
+
+## Limits
+
+One stream of audio at 18,750 Hz (a long song takes two slots); no two-stream guitar songs yet; no tempo editing for events already placed (they keep
+their seconds); the window is tested headless with a simulated library, and the C# host change for `Charts\*.pjchart.json` needs nothing new (the file
+name fits the existing rule).

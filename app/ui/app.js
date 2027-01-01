@@ -11,6 +11,7 @@ import { Stage } from "../core/stage.js";
 import { runSync, runRestore } from "../core/sync.js";
 import { initCatalog } from "./catalogview.js";
 import { initMake } from "./makeview.js";
+import { initEditor } from "./editview.js";
 import { runFirmware, runFirmwareRestore, planFirmware, describeFirmwarePlan, DRUM_PID } from "../core/firmware.js";
 
 const host = createHost();
@@ -437,7 +438,10 @@ $("backup").addEventListener("click", () => run(backup));
 
 const make = host ? initMake({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}) }) : null;
 if (!make) $("mk-section").hidden = true;
-initCatalog({ $, host, say: (t) => say(t), onChart: () => make?.refresh() });
+initCatalog({ $, host, say: (t) => say(t), onChart: () => { make?.refresh(); editor?.refresh(); } });
 make?.refresh();
+const editor = host ? initEditor({ $, host, say: (t) => say(t), onSaved: () => rescan().catch(() => {}) }) : null;
+if (!host) $("ed-section").hidden = true;
+editor?.refresh();
 renderStaged();
 await rescan().catch((e) => { $("library-note").textContent = `Could not read the library: ${e.message}`; });

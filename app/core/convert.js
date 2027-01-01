@@ -9,6 +9,7 @@ import { listZip, readZipEntry } from "./zip.js";
 import { parseSong, buildSong, EVENT_RATE } from "./pjsong.js";
 import { resample, toMono, toInt16, SONG_RATE } from "./resample.js";
 import { encodeFrames } from "./adpcm.js";
+import { eventsFromChart } from "./chart.js";
 import { fingerprintFromAudio, decodeFingerprint, compareFingerprints, FP_BLOCK } from "./fingerprint.js";
 
 export const INSTRUMENT_IDS = { guitar: 1, mic: 2, drums: 3 };
@@ -128,4 +129,26 @@ export function songFileName(chart, instrument, taken = []) {
   let name = `${base}.pjs`, n = 2;
   while (taken.some((t) => t.toLowerCase() === name.toLowerCase())) name = `${base} ${n++}.pjs`;
   return name;
+}
+
+// A song made from an edited chart (core/chart.js) and the person's own audio (Float32Array at 18750 Hz from prepareAudio).
+// offset: seconds, as for makeSongFile (positive delays the audio, negative delays the chart).
+export function makeSongFromChart(chart, audio, offset = 0) {
+  const id = INSTRUMENT_IDS[chart.instrument];
+  if (!id) throw new Error(`unknown instrument ${chart.instrument}`);
+  const end = (audio.length + (offset > 0 ? toTicks(offset) : 0)) / EVENT_RATE;          // the song ends where its audio ends
+  const done = applyOffset(audio, eventsFromChart({ ...chart, end }), offset);
+  const pcm = toInt16(done.audio);
+  if (pcm.length < 2 * FP_BLOCK) throw new Error("the audio is too short");
+  const guid = chart.guid ? Uint8Array.from(chart.guid) : globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const latin1 = (s) => Uint8Array.from(Array.from(String(s), (c) => c.charCodeAt(0) & 255));
+  const le32 = (v) => Uint8Array.of(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+  const song = {
+    sig: "PJS" + SIG_LETTER[chart.instrument], version: 0x10001, guid,
+    meta: [[0x10000, le32(0)], [0x1000, le32(Math.floor(pcm.length / SONG_RATE))], [1, latin1(chart.title || "Untitled")], [2, latin1(chart.artist || "")]],
+    events: [[id, done.events]],
+    streams: [{ entry: { id: 1, kind: 1, off: 0, tail: [pcm.length, 0x1000] }, rate: SONG_RATE, nsamples: pcm.length, data: encodeFrames(pcm) }],
+  };
+  const bytes = buildSong(song);
+  return { bytes, seconds: pcm.length / SONG_RATE, padded: done.padded / EVENT_RATE, moved: done.moved / EVENT_RATE, slots: bytes.length / SLOT_BYTES };
 }
