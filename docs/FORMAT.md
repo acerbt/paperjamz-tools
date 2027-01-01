@@ -119,6 +119,11 @@ column. Garage and Jamcaster happen to share their stream order, which is why th
 The two columns are identical in all nine kits. The note numbers follow General MIDI percussion, but the kits do not have
 a sample for every GM name. Notes that share one sample (the same in all nine kits **[verified]**) and what it is:
 
+**Same rule as the guitar instruments [verified on all nine stock kits]:** the layout is fixed and the stream order is not. In every
+kit the same notes share a sample (with the same pitch ratios and flags), and every kit has 18 streams, but which stream index a
+note points at differs from kit to kit (the kick, notes 35 and 36, is stream 12 in garage kit 1, 10 in garage kit 2, 4 in
+garage kit 3, 15 in Jamcaster kit 3, and so on). Identify a drum sound by its note number, never by its stream number.
+
 | Notes | What plays |
 |---|---|
 | 35, 36 | kick |
