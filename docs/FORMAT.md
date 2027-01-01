@@ -108,6 +108,12 @@ a real palm-muted recording there. Chord palm-mute samples are always recorded. 
 Jamcaster. Minor (columns 8, 9) is assumed to follow the same order **[inferred]**, as is the palm-mute pair (up, down, but
 those two columns hold the same sample in all stock instruments). Two columns often share a sample.
 
+**The layout is fixed; the stream numbers are not [verified on all ten stock guitar-type instruments].** What a row and column
+mean is the same in every instrument: the same rows share a sample, with the same pitch ratios and flags, in each of the 12
+columns. Which stream index a cell points at differs from instrument to instrument (at row 45, major strum 1 is stream 16 in
+garage and Jamcaster, 45 in superchunk, 59 in acoustic compressed), so never identify a sound by its stream number; go by row and
+column. Garage and Jamcaster happen to share their stream order, which is why the strum check above was done on garage.
+
 ### Drum kit (`PJID`): GM percussion notes 35-57 x 2 columns **[verified]**
 
 The two columns are identical in all nine kits. The note numbers follow General MIDI percussion, but the kits do not have

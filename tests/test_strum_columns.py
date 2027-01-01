@@ -1,4 +1,4 @@
-"""Which column is which strum. Settled by the user, by ear, 2027-01-01: in the garage instrument, stream 16 (0-based) is the up strum and stream 23 the
+"""Which column is which strum (the stream numbers below are garage's; other instruments number their streams differently). Settled by the user, by ear, 2027-01-01: in the garage instrument, stream 16 (0-based) is the up strum and stream 23 the
 down strum.  The instrument tables put them in columns 4 and 5 (major chords, strum 1 and strum 2)."""
 import glob
 import os
@@ -27,3 +27,28 @@ def test_up_and_down_strum_streams_sit_in_columns_4_and_5(name):
     row = 45 - lo                                    # A2, the sample's own pitch (ratio 1)
     assert e[row * 12 + 4][0] == 16                  # strum 1 = the up strum
     assert e[row * 12 + 5][0] == 23                  # strum 2 = the down strum
+
+
+def _partition(m, col):
+    seen, out = {}, []
+    for r in range(m["hi"] - m["lo"] + 1):
+        s, ratio, flags = m["entries"][r * 12 + col]
+        out.append((seen.setdefault(s, len(seen)), ratio, flags))
+    return out
+
+
+@pytest.mark.skipif(not DATA, reason="needs the stock instruments (set PJ_DATA to the Paper Jamz folder)")
+def test_every_stock_guitar_instrument_has_the_same_layout_but_its_own_stream_numbers():
+    files = [f for f in sorted(glob.glob(os.path.join(DATA, "instruments", "*.pji"))) if "_kit_" not in f]
+    models = []
+    for f in files:
+        data = open(f, "rb").read()
+        models.append(pji.pjig_model(data))
+    assert len(models) >= 5
+    ref = models[0]
+    for m in models[1:]:
+        assert (m["lo"], m["hi"]) == (ref["lo"], ref["hi"])
+        for col in range(12):
+            assert _partition(m, col) == _partition(ref, col), col
+    row = 45 - ref["lo"]
+    assert len({m["entries"][row * 12 + 4][0] for m in models}) > 1          # ... but the stream numbers are not shared
