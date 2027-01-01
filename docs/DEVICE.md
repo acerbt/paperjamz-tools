@@ -84,7 +84,7 @@ Read with `--dump` on a guitar that has never been updated by the user. Layout f
 * The per-product constants in the app's table are now read as **[inferred, consistent with this dump]**: for the guitar,
   instrument start 0x50000, instrument slot size 0x120000, song start 0x170000, song slot size 0x230000, 1 instrument, 3 songs.
   Drums: instrument size 0x60000, start 0x50000, 3 instruments, same song layout. Three guitar song slots end at
-  0x7C0000, so the flash is probably **8 MiB** **[inferred]**.
+  0x800000 (0x170000 + 3 x 0x230000), so the flash is **8 MiB** **[verified: the full dumps are 8 MiB and the last song slot ends exactly at the end]**.
 * 0x230000 bytes is about 4 minutes of 18.75 kHz IMA ADPCM in 256-byte frames, so slot size is the song length limit.
 * Firmware: the device banks are word-for-word equal to the 1.02 `.pjf` sections over 57-73% of their words (runs of
   up to 11,000 words) and differ completely elsewhere (XOR of differing words has 7.98 bits/byte entropy). So the

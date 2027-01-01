@@ -372,3 +372,41 @@ the update path, and the stored bank bytes equal the package bytes exactly. That
 (it does not separate the DFU bootloader from the host, and it cannot show how the processor reads the stored form).
 Bank 3 (0x10000) is not in the drum package, so it is factory data; it shares 72% of its words with the guitar's bank 3.
 The guitar unit, with a blank information block, still holds its factory banks.
+
+## Round 6: the factory fill in unwritten song flash (script `tools/fw/t20_factory_fill.py`) **[measured unless marked]**
+
+Found while looking at the song slots of the user's five full dumps (four guitar reads of two different guitars and one drum read).
+This round deliberately uses **controls with a known answer**, because Round 4's table was an artefact of an uncontrolled selection.
+
+1. **Unwritten song flash is not erased (0xFF); it holds a fixed pattern.** In every dump, each song slot's part after the end of its song
+   (and all of a never-written slot) is the same high-entropy data (7.92 to 7.95 bits per byte per 4 KiB block). It is **identical in the
+   guitars and the drums**, and it is a function of the **absolute flash address modulo 128 KiB**: the last 256 KiB of flash is two equal
+   copies of the same 128 KiB, and every slot tail, from the end of the song to the end of the slot, matches that pattern block for
+   block (contiguous). The second guitar's third song slot was never written and is the pattern across all 560 blocks (the whole slot).
+   A slot the old app wrote and erased first (slot A of that guitar) has 0xFF after the song instead, so the app's own write does erase;
+   the factory did not.
+2. **It has the same structure as the firmware images.** Probability that a word equals the word whose index differs in one bit, for
+   the 32,768-word pattern: nonzero only for word-index bits 4, 5, 9, 10, 11, 12 (and 6, barely), zero for 0, 1, 2, 3, 7, 8, 13 and 14, and exactly 1.0
+   for bit 15 (the repeat). That is the same bit signature found for the firmware banks' tails in Rounds 3 and 4 (bank 3 measured the same way:
+   0.015, 0.051, 0.009, 0.032 on bits 9 to 12, against 0.019, 0.067, 0.015, 0.041 here), and the pattern repeats with period 2^15 words, consistent
+   with a key that depends on word-index bits 0 to 14 and not above. 30,308 of 65,536 words are distinct, so the pattern is far from random.
+3. **Hypothesis H1 (tested, not supported):** the fill is the firmware transform applied to a constant, so `bank XOR fill` (or `bank minus fill`)
+   at the right word alignment would cancel the key and leave the bank's plaintext. Test: for every alignment 0..32767, the most frequent
+   value among the 16,384 words of bank 1 combined with the fill. **Positive control** (synthetic bank built as known plaintext XOR or plus
+   the same fill at offset 777, with 1,500 padding words): found at offset 777 with a count of 1,500, baseline (median over offsets) 1 to 2.
+   **Real bank 1:** best count 6 at no meaningful alignment, baseline 2, for both XOR and subtraction; shuffled fill as a control: best 2.
+   So, **for word-aligned XOR or plain subtraction against this fill, with any alignment, the banks do not decode.** The test has the
+   power to see a padding run of 1,500 words; it says nothing about a different operation, a bit permutation first, or a fill that was not
+   made by the same function.
+4. **What this does not show.** It does not show the fill is scrambled constant data; it could equally be a fixed pseudo-random or test
+   pattern written by the factory programmer, which happens to share the address-bit structure (that part would point at how the
+   key is generated, not at the firmware's plaintext). **[hypothesis H2]** Because the same structure appears in data the firmware
+   never treats as code, the address-dependent part may be a property of the flash or its controller path rather than of the firmware image;
+   H2 predicts that writing known data to an unused block and reading it back changes nothing (the fill sits in data regions that the app
+   overwrites with readable songs verbatim), so H2 is already partly contradicted by the songs being readable. Not resolved.
+5. **Next controlled tests (all offline, read-only).** (a) Does any per-bit-class relation hold *between* the fill and bank tail words of
+   the same class (equal index, class-wise equal-word structure) beyond the shared bit signature, tested with shuffled-within-class controls?
+   (b) Fit the smallest generator that reproduces all 32,768 fill words exactly (LFSR, counter through a fixed permutation, CRC-style); the
+   fill is ~1 Mbit of ground truth for a generator search, with a held-out half as the test. (c) Check where the banks' own repeated words
+   fall in the class structure against the fill's, with positive controls built from the fill. Do not read meaning into repeated differences
+   without a shuffled control.
