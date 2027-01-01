@@ -56,7 +56,7 @@ export function decodeFingerprint(b) {
 }
 
 // In-place radix-2 FFT. sign -1 forward, +1 inverse (the inverse divides by the length).
-function fft(re, im, sign) {
+export function fft(re, im, sign) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
