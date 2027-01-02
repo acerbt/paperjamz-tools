@@ -507,3 +507,14 @@ Split the 15-bit word index of the 128 KiB fill into x (bits 0 to 8, a 512-word 
 3. Page-equality patterns like this are what an **arithmetic carry or gating** would give (an effect that vanishes at some positions), not what a table lookup or a plain hash of the whole index would. A search should therefore include:
    the word as a function of (x, z) plus a gated or carried contribution from y, and the whole word as one state updated by a multiply-add (not two half-word hashes).
 4. Nothing here says the tail of the firmware uses the same function; Round 11 showed only that bit 0 agrees exactly and bit 16 agrees up to a one-word shift.
+
+### Round 12b: more on the fill, and what the version-to-version differences say (same script, and an ad hoc check of v1.01 against v1.02) **[measured]**
+* For each of the 2,048 (x, z) pairs, the 16 words over y fall into equal-classes: 1,296 groups have at least one equality. Classes: 1,969 of size 2, 71 of size 3, 67 of size 4, 2 of size 5 and 2 of size 6.
+  Size-2 classes are almost always y values differing in one bit (XOR 2: 936, XOR 8: 528, XOR 1: 227, XOR 4: 210; everything else under 30). Independent coincidences would give almost no classes of size 3 or 4 and no preference for neighbours.
+  So the words behave as a function of a state that is *close* for neighbouring y (single-bit neighbours) and collapses to equality at a fraction of positions, consistent with a quantised or carried quantity. A single linear quantity on a line
+  does not fit (neighbour equality is only 2 to 10%, yet classes of four occur); something with several such components is needed.
+* Gate per position is excluded: for a fixed (x, z), if a y bit were "masked out" all its 8 single-bit pairs would be equal together. The counts per group are nearly binomial (mild excess of 2 to 4 equal pairs), not 0-or-8.
+* Guitar v1.01 against v1.02, bank 4, words 0 to 5124: 4,401 words differ. Every lane except 0 and 16 differs in 49 to 53% of them, independently of the others (largest lane-lane correlation 0.05, about 3 sigma of 496 pairs).
+  Lane 0 differs in 36% and lane 16 in 45%, and those two are correlated (0.15; P(lane 16 differs | lane 0 differs) = 0.55 against 0.39). The popcount of the difference is binomial (mean 15.9, sd 2.86). So apart from lanes 0 and 16, a change of the plaintext
+  word looks like a fresh random draw on the other 30 lanes. That is the behaviour of a strong per-word mixer (a small cipher or hash) with lanes 0 and 16 bypassing it, not a few gates.
+  **[Inference, untested]** such a word-wide cipher must be invertible by the chip, so lanes 0 and 16 (plain XOR key) could act as tweak/parity bits that a decoder reads first.

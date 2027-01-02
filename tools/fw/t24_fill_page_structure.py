@@ -19,3 +19,14 @@ M = np.array([[np.mean([(p[z, a] == p[z, b]).mean() for z in range(4)]) if a != 
 print("2. equality between pages sharing x (percent), averaged over z:")
 for a in range(16): print("   y%2d " % a + " ".join("%3d" % round(100 * M[a, b]) if a != b else "  ." for b in range(16)))
 print("   equality between different z at the same y and x: %.4f (random would be 0.00002)" % np.mean([(p[a, y] == p[b, y]).mean() for a in range(4) for b in range(4) if a != b for y in range(16)]))
+import collections
+sizes = collections.Counter(); pr = collections.Counter(); eqg = 0
+for z in range(4):
+    for x in range(512):
+        cls = collections.defaultdict(list)
+        for y, v in enumerate(p[z, :, x]): cls[int(v)].append(y)
+        multi = [c for c in cls.values() if len(c) > 1]; eqg += bool(multi)
+        for c in multi:
+            sizes[len(c)] += 1
+            if len(c) == 2: pr[c[0] ^ c[1]] += 1
+print("3. for each (x, z) the 16 words over y: groups with an equality %d of 2048; equal-class sizes %s; size-2 classes by XOR of the two y: %s" % (eqg, dict(sizes), pr.most_common(6)))
