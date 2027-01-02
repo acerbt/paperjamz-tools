@@ -454,3 +454,15 @@ the right instruction set, or the real part number.
 that plane (this is a single plane, so only a strong repeat would mean anything; the reference targets' first words need the same look as control);
 (b) the same skew and correlation per 256-word window across the guitar bank, to see whether code and data regions separate;
 (c) getting a sample of unSP, MIPS or 8051 code (for instance from a public game or toy firmware dump you already have) to compare in the same plane.
+
+### Round 10b: a hidden framing "in plain sight" (script `tools/fw/t22_framing_scan.py`) **[measured]**
+The idea: a peculiar container, like the 256-byte ADPCM frames, rather than a cipher. If the stored data had fixed fields at a fixed stride (a header per frame, a length,
+a flag byte), some bit of some byte column would be biased at that stride. Scan of every stride that is a multiple of 4 up to 1100 bytes, all 8 bits of
+every column, content area of the guitar, drum and microphone banks and the flash bank (words 1024 to about 7000):
+* Apart from the known unmixed bit 0 of words (masked), **no column at any stride exceeds the shuffled control** (best z 4.3 to 4.8 against a shuffled maximum of 4.4 to 5.1).
+  Before masking, the only hits are bit 0 of the word columns at strides 16, 32, 48, ... (the period-8-word key, z 10 to 18).
+* The same scan per word column on the two unmixed planes after key removal (bit 0 and bit 16, strides to 1500 words): nothing above the shuffled
+  control for the guitar and drums. A planted fixed field at period 64 was found in every case (positive control, z 5.5 to 11), though only weakly in plane 0.
+  The microphone's plane 0 shows a period-8 residue (z 10), meaning its tail-derived key does not fit its code area exactly (unexplained).
+**Reading:** there is no frame-style fixed-field structure visible at the bit level. That is what a full per-word mixing (already shown in rounds 2 and 3) would produce
+even if a frame format sits underneath, so this leaves a framing underneath the mixing possible and untested; it rules out a framing that is stored in the open.
