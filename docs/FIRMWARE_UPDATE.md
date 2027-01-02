@@ -494,3 +494,16 @@ A useful first search family: one 16-bit state hashed twice, so that both halves
 **[Stated by the owner, 2027-01-02]** The original updater does nothing to the payload except install it. Together with Round 8 (flash banks byte-identical to the package payload) this means the stored form is made before
 the package exists, and only the unit's own silicon or boot code can undo it. There is no host-side decoder to find, and the search should aim at a fixed, unit-independent function of position and word value,
 such as a small hardware scrambler, not at a program.
+
+## Round 12: leads from the fill's structure (script `tools/fw/t24_fill_page_structure.py`) **[measured unless marked]**
+
+Split the 15-bit word index of the 128 KiB fill into x (bits 0 to 8, a 512-word page), y (bits 9 to 12) and z (bits 13 and 14).
+1. **The word is not two independent halves.** Equal low halves occur in 15,170 pairs, equal high halves in 13,499; independent halves would give 0.38 pairs equal in both. The fill has 2,794 such pairs
+   (shuffling the high halves against the low halves gives 0 to 2). Given equal low halves the high halves are equal 18% of the time (chance 0.003%). So both halves are produced from a shared hidden state (or the word is mixed as a whole), and
+   that state takes roughly 2^17.7 values across 32,768 positions (from the 7.5% word collisions, if uniform).
+2. **z is a fully independent key component; y is coupled to x in a sharp pattern.** Equal words at the same x never occur between different z (0 in 16 z-pairs times 16 values of y). Between pages of the same z they occur only when y differs in one index bit or a few:
+   strongest between y = 1 and 3, 5 and 7, 9 and 11, 13 and 15 (about 10% of positions; the odd y, flipping index bit 10); 3 to 5% for the even partners (0/2, 4/6, 8/10, 12/14), for y differing in bit 12 (0/8, 4/12, ...) and bit 9 for odd y (1/9, 5/13, ...); 1 to 4% for bit 9 and bit 11 flips; near 0 when several y bits differ.
+   The positions x where two pages agree look random. A flip of y bit 1 agrees twice as often when y's lowest bit is 1. **[Not explained.]**
+3. Page-equality patterns like this are what an **arithmetic carry or gating** would give (an effect that vanishes at some positions), not what a table lookup or a plain hash of the whole index would. A search should therefore include:
+   the word as a function of (x, z) plus a gated or carried contribution from y, and the whole word as one state updated by a multiply-add (not two half-word hashes).
+4. Nothing here says the tail of the firmware uses the same function; Round 11 showed only that bit 0 agrees exactly and bit 16 agrees up to a one-word shift.
