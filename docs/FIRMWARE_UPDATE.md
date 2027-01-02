@@ -409,3 +409,48 @@ This round deliberately uses **controls with a known answer**, because Round 4's
    fill is ~1 Mbit of ground truth for a generator search, with a held-out half as the test. (c) Check where the banks' own repeated words
    fall in the class structure against the fill's, with positive controls built from the fill. Do not read meaning into repeated differences
    without a shuffled control.
+
+## Round 10: unconventional readings, each with controls (script `tools/fw/t21_weird_decodings.py`, `tools/fw/make_archref.sh`) **[measured unless marked]**
+
+Question: does the stored firmware look like anything familiar when read in a "weird" way: audio frames, text, or a known instruction
+set? No key or decoder was assumed beyond what earlier rounds measured. Statistics only. Nothing was written to a unit.
+
+| Test | Positive control | Firmware | Shuffled control | Result |
+|---|---|---|---|---|
+| A. 256-byte ADPCM frames (share of frames with step-index byte <= 88, best of 256 alignments, our own `adpcm` format) | real stream: 1.00 | 0.42 to 0.50 in every boot image and bank | 0.42 to 0.46 | **not audio frames** |
+| B. text in any byte lane under any XOR or add constant (printable share of a 1024-byte window, max over 512 transforms; random is 0.43 to 0.44) | planted text: 1.00 | 0.44 in the boot area and every bank | 0.43 to 0.44 | **no byte-local text anywhere** (a blank area once scored high; the script now skips windows with fewer than 8 distinct values and stops the boot image at 0x8000) |
+
+Reading of B: it only rules out text under a transform that acts on one byte at a time. Earlier rounds already showed the words are mixed as a unit, so readable
+strings would not be expected even if they exist. This is not evidence that there are no strings.
+
+**C. The one bit-plane that is not mixed.** Bit 0 of every 32-bit word is plain XOR a period-8 key. The key can be read from the constant tail
+(assuming the tail is all zeros; all ones would flip every value below, which does not change a skew measured as max(p, 1-p)).
+With the key removed, bit 0 of words 1024 to 4999 of the guitar and drum banks has:
+
+* skew 0.746 (guitar v1.02 banks 4 and 5), 0.763 (drums), 0.572 (microphone). The microphone's plane also differs in its short-lag
+  correlation (0.12 to 0.21 against 0.00 to 0.05 for the guitar and drums), so its content is not like theirs in this plane.
+* almost no correlation between neighbouring words (|autocorrelation| at lag 1 of 0.003 for the guitar, 0.035 for the drums).
+
+Reference code compiled from the same C source (an LZ4 library, `-Os`, only `.text`; the reference code is built locally and not committed) gives:
+
+| target | skew of bit 0 | lag-1 |autocorr| |
+|---|---|---|
+| ARM (32-bit) | 0.667 | 0.068 |
+| Thumb | 0.558 | 0.071 |
+| RISC-V 32 | 0.624 | 0.243 |
+| x86-64 | 0.543 | 0.085 |
+| AArch64 | 0.507 | 0.020 |
+
+**What this does and does not say.** The Paper Jamz plane is *more* skewed than any of the five reference targets (0.75 against at most 0.67) and the
+guitar's lag-1 correlation is lower than all except AArch64. That does not match plain compiled code for these five targets. It does not identify
+the chip: (1) the reference is one C library and one compiler, so its spread across code is not measured; (2) the banks may hold tables or data as
+well as code; (3) the chip may be none of these (no MIPS, MSP430, 8051 or Sunplus u'nSP reference was built; the toolchain has no u'nSP target at all);
+(4) the plane of the microphone bank differs, so even "the same product family" is not uniform. **No architecture is excluded or confirmed.**
+A cleaner test would use code for the candidate itself. Without a toolchain for it, that means a compiled or assembled sample in
+the right instruction set, or the real part number.
+
+**Still no vector table, no text and no decoder has been seen.** The next controlled steps that do not need a key:
+(a) bit 0 of the *first* words of the boot image decoded with the same key, checked for the repeating shape a vector table of branch instructions would give in
+that plane (this is a single plane, so only a strong repeat would mean anything; the reference targets' first words need the same look as control);
+(b) the same skew and correlation per 256-word window across the guitar bank, to see whether code and data regions separate;
+(c) getting a sample of unSP, MIPS or 8051 code (for instance from a public game or toy firmware dump you already have) to compare in the same plane.

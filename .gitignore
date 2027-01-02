@@ -50,3 +50,4 @@ pj_data/
 songs_all*.txt
 captures_*.json
 pj_catalog_index.csv
+tools/fw/archref/
