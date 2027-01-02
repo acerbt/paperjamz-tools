@@ -490,3 +490,7 @@ fill, and **whether it is the same function as the firmware key is not establish
 **What this gives a brute-force search:** a generator must (a) give those two small polynomials in bits 0 and 16, (b) mix bits 1 to 15 and 17 to 31 into full-degree functions of the index, (c) be almost insensitive to index bits 9 to 12
 (partial agreement, 2 to 10 points, occasional equal words) and fully sensitive to bits 13 and 14, and (d) not be a sequential recurrence. Any candidate can be checked against these four in seconds, with the random table as negative control.
 A useful first search family: one 16-bit state hashed twice, so that both halves stay non-injective (distinct 16-bit values: about 22,500 per half of 32,768, which is less than a random table's 25,800).
+
+**[Stated by the owner, 2027-01-02]** The original updater does nothing to the payload except install it. Together with Round 8 (flash banks byte-identical to the package payload) this means the stored form is made before
+the package exists, and only the unit's own silicon or boot code can undo it. There is no host-side decoder to find, and the search should aim at a fixed, unit-independent function of position and word value,
+such as a small hardware scrambler, not at a program.
