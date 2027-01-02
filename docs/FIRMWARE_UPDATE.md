@@ -466,3 +466,27 @@ every column, content area of the guitar, drum and microphone banks and the flas
   The microphone's plane 0 shows a period-8 residue (z 10), meaning its tail-derived key does not fit its code area exactly (unexplained).
 **Reading:** there is no frame-style fixed-field structure visible at the bit level. That is what a full per-word mixing (already shown in rounds 2 and 3) would produce
 even if a frame format sits underneath, so this leaves a framing underneath the mixing possible and untested; it rules out a framing that is stored in the open.
+
+## Round 11: brute-force groundwork: the structure of the keystream oracles (script `tools/fw/t23_keystream_structure.py`) **[measured unless marked]**
+
+No known plaintext exists, so any brute force needs an oracle: a region whose plaintext is a constant, so that stored words are a pure function of position.
+Two are available: the constant tail of a firmware bank (9,152 words) and the factory fill in unwritten song flash (32,768 words, a 128 KiB period). Round 9 showed the fill is not
+equal to the firmware transform applied to a constant by XOR or subtraction at any alignment. What follows describes the fill and compares it with the tail; it is a property of the
+fill, and **whether it is the same function as the firmware key is not established** (bits 0 agree exactly, bit 16 agrees only up to a one-word shift, the rest cannot be compared).
+
+**Measured, fill**
+* **Bits 0 and 16 are tiny polynomials of the three low word-index bits.** With the constant read as zero: bit 0 = b1 ^ b2 ^ b0·b2 (three monomials), bit 16 = b0 ^ b1 ^ b0·b1 ^ b2 ^ b1·b2 (five monomials);
+  both have no dependence on any higher index bit. A linear (GF(2) affine) model cannot produce the product terms, so these bits are not the output of a plain LFSR step or XOR of index bits. An arithmetic control (i times a constant) gives 1 and 4 monomials for bits 0 and 5.
+* **The other 30 bits look random in form**: algebraic degree 14 to 15 and 16,100 to 16,500 monomials out of 32,768, the same as a random table. So no low-degree polynomial in the index bits produces them.
+* **Index bits 9 to 12 act differently from the rest.** Flipping any of bits 0 to 8, 13 or 14 flips every non-special output bit with probability 0.50 and never gives an equal word. Flipping bit 9, 10, 11 or 12 flips them with probability
+  0.40 to 0.48 (bit 10 the most: 7 points below half) and gives an equal 32-bit word 1.5%, 6.7%, 1.5% and 4.1% of the time. The low bits 4, 5, 6 give a trace (0.05 to 0.5%). That is 2,460 repeated words among 32,768 (30,308 distinct).
+  A plain hash of the index would not do this; the top bits of a "page" number seem to enter the key weakly.
+* **Not a sequential generator.** If the words came from a recurrence, equal words would be followed by equal words. They are followed by an equal word only 5.7% of the time (random: 0%).
+  So the fill is a function of position (or has a state much smaller than its output).
+
+**Measured, comparison with the tail**: bit 0 pattern over word index mod 8 is identical in fill and bank tail. Bit 16 is the same pattern shifted by one word (fill[p] = tail[p+1]).
+**[Hypothesis, untested]** the two halves of the word may be keyed by halfword index, with the odd halfword's key offset by one position between the two areas. That can be tested by the same polynomial fit on a third oracle (for example the drum unit's tail).
+
+**What this gives a brute-force search:** a generator must (a) give those two small polynomials in bits 0 and 16, (b) mix bits 1 to 15 and 17 to 31 into full-degree functions of the index, (c) be almost insensitive to index bits 9 to 12
+(partial agreement, 2 to 10 points, occasional equal words) and fully sensitive to bits 13 and 14, and (d) not be a sequential recurrence. Any candidate can be checked against these four in seconds, with the random table as negative control.
+A useful first search family: one 16-bit state hashed twice, so that both halves stay non-injective (distinct 16-bit values: about 22,500 per half of 32,768, which is less than a random table's 25,800).
